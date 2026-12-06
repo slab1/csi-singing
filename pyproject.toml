@@ -12,7 +12,7 @@ dependencies = ["numpy", "scipy", "pandas"]
 [project.optional-dependencies]
 llm = ["anthropic"]                    # candidate generation and LLM scorers
 embed = ["sentence-transformers"]      # optional cross-lingual embedding similarity
-dev = ["pytest", "jsonschema"]
+dev = ["pytest", "jsonschema", "httpx"]
 langdetect = ["langdetect"]        # optional alternative language-ID adapter
 server = ["fastapi", "uvicorn", "python-multipart"]  # optional web backend (src/csi/backend)
 
