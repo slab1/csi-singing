@@ -12,10 +12,10 @@ B3 vs B1 then isolates what the hard filters + scorers + ranking add, not what t
 budget hint adds. Say so in the paper.
 
 Usage:
-  csi-gen manifest.json --out with_candidates.json --model claude-sonnet-5-5
+  csi-gen manifest.json --out with_candidates.json --model claude-sonnet-4-5-20250929
   csi-gen manifest.json --out x.json --dry-run     # count calls, no API
 """
-import sys, json, argparse, tempfile
+import sys, os, json, argparse, tempfile
 from csi import baselines as bl
 from csi.syllables import count_syllables, EnglishLexicon, set_default_lexicon
 from csi.llm_adapter import CachedLLM, AnthropicBackend
@@ -54,7 +54,7 @@ class _Recorder:
 def main(argv=None, backend=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("manifest"); ap.add_argument("--out", required=True)
-    ap.add_argument("--model", default="claude-sonnet-5-5")
+    ap.add_argument("--model", default=os.environ.get("CSI_LLM_MODEL", "claude-sonnet-4-5-20250929"))
     ap.add_argument("--n-per-variant", type=int, default=4)
     ap.add_argument("--cache-dir", default="llm_cache")
     ap.add_argument("--temperature", type=float, default=None)

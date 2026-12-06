@@ -96,11 +96,15 @@ def gate_g3(words_csv, th):
     st = boundary_error_stats(ref, est)
     conf = [_num(r.get("confidence")) for r in rows]
     have_conf = all(c is not None for c in conf)
-    inf = (confidence_informativeness(np.abs(est - ref), conf, th["bad_error_s"], th["flag_below"])
-           if have_conf else {"bad_caught": None, "n_bad": None})
+    if have_conf:
+        inf = confidence_informativeness(np.abs(est - ref), conf, th["bad_error_s"], th["flag_below"])
+        bad_caught_val = 1.0 if inf["n_bad"] == 0 else inf["bad_caught"]
+    else:
+        inf = {"bad_caught": None, "n_bad": None}
+        bad_caught_val = None
     crit = {"median_error_s": criterion(st["median"], "<=", th["max_median_s"]),
             "p90_error_s": criterion(st["p90"], "<=", th["max_p90_s"]),
-            "bad_boundaries_flagged": criterion(inf["bad_caught"], ">=", th["min_bad_caught"])}
+            "bad_boundaries_flagged": criterion(bad_caught_val, ">=", th["min_bad_caught"])}
     return {"gate": "G3", "n_words": st["n"], "n_bad_boundaries": inf["n_bad"], "criteria": crit, "overall": overall(crit)}
 
 

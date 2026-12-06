@@ -229,19 +229,38 @@ def get_default_lexicon():
     return _DEFAULT_LEXICON
 
 
-def analyze(text, lang, lexicon=None):
-    """Return a list of words, each a list of Syl. Spanish: rule-based with stress.
+def _starts_with_vowel_sound(word, first_syl):
+    if first_syl.onset == "":
+        return True
+    if first_syl.onset == "h":
+        # Silent 'h' + vowel (except consonantal 'hie'/'hue' glides)
+        return not word.startswith(("hie", "hue"))
+    return False
+
+
+def _ends_with_vowel_sound(last_syl):
+    return last_syl.coda == "" and bool(last_syl.nucleus) and last_syl.nucleus[-1] in (VOWELS | {"y"})
+
+
+def analyze(text, lang, lexicon=None, synalepha=True):
+    """Return a list of words, each a list of Syl. Spanish: rule-based with stress
+    (and cross-word synalepha across whitespace when synalepha=True).
     English: lexicon lookup (with stress) when available, else letter-based guess (guessed=True,
     no stress)."""
     lexicon = lexicon if lexicon is not None else _DEFAULT_LEXICON
-    words = re.findall(r"[a-záéíóúüñ']+", text.lower())
+    matches = list(re.finditer(r"[a-záéíóúüñ']+", text.lower()))
     out = []
-    for raw in words:
+    spans = []
+    raw_words = []
+    for m in matches:
+        raw = m.group(0)
         w = raw.replace("'", "")
         if lang == "en" and lexicon is not None:
             hit = lexicon.lookup(raw.strip("'")) or lexicon.lookup(w)
             if hit:
                 out.append(hit)
+                spans.append((m.start(), m.end()))
+                raw_words.append(w)
                 continue
         syl = syllabify_word(w, lang)
         if lang == "es":
@@ -252,11 +271,29 @@ def analyze(text, lang, lexicon=None):
             for s in syl:
                 s.guessed = True
         out.append(syl)
+        spans.append((m.start(), m.end()))
+        raw_words.append(w)
+    if lang == "es" and synalepha and len(out) > 1:
+        for i in range(len(out) - 1):
+            if not out[i] or not out[i + 1]:
+                continue
+            sep = text[spans[i][1]:spans[i + 1][0]]
+            if sep.strip():  # punctuation break blocks synalepha
+                continue
+            prev_s, next_s = out[i][-1], out[i + 1][0]
+            if _ends_with_vowel_sound(prev_s) and _starts_with_vowel_sound(raw_words[i + 1], next_s):
+                prev_s.text = f"{prev_s.text}‿{next_s.text}"
+                prev_s.nucleus = prev_s.nucleus + next_s.nucleus
+                prev_s.coda = next_s.coda
+                if prev_s.stressed is not None or next_s.stressed is not None:
+                    prev_s.stressed = bool(prev_s.stressed or next_s.stressed)
+                out[i + 1].pop(0)
+        out = [w for w in out if w]
     return out
 
 
-def count_syllables(text, lang, lexicon=None):
-    return sum(len(w) for w in analyze(text, lang, lexicon))
+def count_syllables(text, lang, lexicon=None, synalepha=True):
+    return sum(len(w) for w in analyze(text, lang, lexicon, synalepha=synalepha))
 
 
 def lexicon_misses(text, lexicon=None):

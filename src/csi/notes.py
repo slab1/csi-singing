@@ -146,6 +146,9 @@ def manifest_items(notes, tempo_bpm=None, downbeat_s=0.0, beats_per_bar=4, phras
         items = []
         for n in ph:
             w = 0.5 if not tempo_bpm else beat_weight(max(n["start"] - downbeat_s, 0.0), tempo_bpm, beats_per_bar)
-            items.append({"start": round(n["start"] - t0, 4), "end": round(n["end"] - t0, 4), "beat_weight": w})
+            item = {"start": round(n["start"] - t0, 4), "end": round(n["end"] - t0, 4), "beat_weight": w}
+            if "midi" in n and n["midi"] is not None:
+                item["pitch_midi"] = round(float(n["midi"]), 2)
+            items.append(item)
         out.append({"id": f"{id_prefix}{k:03d}", "lang": lang, "phrase_start_seconds": round(t0, 4), "notes": items})
     return out

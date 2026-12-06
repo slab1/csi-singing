@@ -13,7 +13,8 @@ dependencies = ["numpy", "scipy", "pandas"]
 llm = ["anthropic"]                    # candidate generation and LLM scorers
 embed = ["sentence-transformers"]      # optional cross-lingual embedding similarity
 dev = ["pytest", "jsonschema"]
-langdetect = ["langdetect"]        # optional alternative language-ID adapter
+langdetect = ["langdetect"]            # optional alternative language-ID adapter
+backend = ["fastapi", "uvicorn", "python-multipart", "celery", "redis", "httpx"]
 
 [project.scripts]
 csi-gen = "csi.cli.gen_candidates:main"

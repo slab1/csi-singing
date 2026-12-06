@@ -16,12 +16,16 @@ SYSTEM = ("You translate song lyrics. Reply with ONLY the translated lyric as a 
           "no quotes, no notes, no explanations.")
 
 
+DEFAULT_MODEL = os.environ.get("CSI_LLM_MODEL", "claude-sonnet-4-5-20250929")
+
+
 class AnthropicBackend:
-    def __init__(self, model="claude-sonnet-5-5", retries=3):
+    def __init__(self, model: str | None = None, retries=3):
         import anthropic  # lazy: not needed for tests / dry runs
         self._anthropic = anthropic
         self.client = anthropic.Anthropic()
-        self.model, self.retries = model, retries
+        self.model, self.retries = (model or DEFAULT_MODEL), retries
+        self.last_usage = None
 
     def complete(self, prompt, system, max_tokens, temperature):
         kw = dict(model=self.model, max_tokens=max_tokens, system=system,
@@ -31,6 +35,10 @@ class AnthropicBackend:
         for attempt in range(self.retries):
             try:
                 msg = self.client.messages.create(**kw)
+                u = getattr(msg, "usage", None)
+                self.last_usage = ({"input_tokens": getattr(u, "input_tokens", None),
+                                    "output_tokens": getattr(u, "output_tokens", None)}
+                                   if u is not None else None)
                 return "".join(b.text for b in msg.content if b.type == "text")
             except Exception:
                 if attempt == self.retries - 1:
@@ -44,9 +52,9 @@ def clean(text: str) -> str:
 
 
 class CachedLLM:
-    def __init__(self, backend, cache_dir="llm_cache", model="claude-sonnet-5-5",
+    def __init__(self, backend, cache_dir="llm_cache", model: str | None = None,
                  system=SYSTEM, max_tokens=200, temperature=None):
-        self.backend, self.model, self.system = backend, model, system
+        self.backend, self.model, self.system = backend, (model or DEFAULT_MODEL), system
         self.max_tokens, self.temperature = max_tokens, temperature
         self.dir = Path(cache_dir); self.dir.mkdir(parents=True, exist_ok=True)
         self.hits = self.misses = 0
@@ -61,9 +69,15 @@ class CachedLLM:
         if path.exists():
             self.hits += 1
             return json.loads(path.read_text())["response"]
+        t0 = time.monotonic()
         raw = self.backend.complete(prompt, self.system, self.max_tokens, self.temperature)
+        latency_s = round(time.monotonic() - t0, 4)
         out = clean(raw)
-        path.write_text(json.dumps({"model": self.model, "prompt": prompt, "tag": tag, "raw": raw,
-                                    "response": out, "ts": time.time()}, ensure_ascii=False, indent=1))
+        rec = {"model": self.model, "prompt": prompt, "tag": tag, "raw": raw,
+               "response": out, "latency_s": latency_s, "ts": time.time()}
+        usage = getattr(self.backend, "last_usage", None)
+        if usage:
+            rec["usage"] = usage
+        path.write_text(json.dumps(rec, ensure_ascii=False, indent=1))
         self.misses += 1
         return out

@@ -118,3 +118,44 @@ def test_langid_no_evidence_not_rejected():
     assert not any(r.startswith("language") for r in hard_filters("Nunca te dejaré", spec))
     assert "language:not_target" in hard_filters("the love of my life", spec)
     assert default_langid("", "es") == 0.0
+
+
+def test_es_synalepha():
+    assert count_syllables("te amo", "es") == 2
+    assert count_syllables("te amo", "es", synalepha=False) == 3
+    assert count_syllables("te, amo", "es") == 3          # punctuation blocks synalepha
+    assert count_syllables("mi alma", "es") == 2
+    assert count_syllables("de oro", "es") == 2
+
+
+def test_assign_notes_unequal_durations():
+    # Two syllables: first needs >= 0.12s, second needs >= 0.12s.
+    # Notes [0.08, 0.08, 0.50] require assigning [0, 1] -> 0.16s to syl 0 and [2] -> 0.50s to syl 1.
+    ns = notes([0.08, 0.08, 0.50])
+    assert assign_notes(2, ns) == [[0, 1], [2]]
+    spec = PhraseSpec(ns, "es", budget=2)
+    assert hard_filters("hola", spec) == []
+
+
+def test_punctuation_in_concepts_and_negations():
+    spec = PhraseSpec(notes([0.5] * 4), "es", budget=4, required_concepts=["corazón"], source_negated=True)
+    assert hard_filters("¡No, corazón!", spec) == []
+    spec_en = PhraseSpec(notes([0.5] * 3), "en", budget=3, source_negated=True)
+    assert hard_filters("I don't know!", spec_en) == []
+
+
+def test_high_note_closed_vowel_penalty():
+    low = PhraseSpec([Note(0.0, 0.5, 0.5, pitch_midi=60.0), Note(0.5, 1.0, 0.5, pitch_midi=62.0)], "es", budget=2)
+    high = PhraseSpec([Note(0.0, 0.5, 0.5, pitch_midi=76.0), Note(0.5, 1.0, 0.5, pitch_midi=77.0)], "es", budget=2)
+    s_low, r_low = score_phonetic("mi luz", low)
+    s_high, r_high = score_phonetic("mi luz", high)
+    assert s_high < s_low
+    assert not r_low and any(r.startswith("high_closed_vowel:") for r in r_high)
+
+
+def test_rank_relaxed_budget_fallback():
+    spec = PhraseSpec(notes([0.5] * 5), "es", budget=5)
+    res = rank(["quiero ver"], spec)                     # 3 syllables: fails +-1, passes +-2
+    assert res["strict_empty"] is True
+    assert res["relaxed"] is True
+    assert res["selected"] is not None and res["selected"]["text"] == "quiero ver"

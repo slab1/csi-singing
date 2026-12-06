@@ -127,3 +127,12 @@ def test_f0_and_notes_commands_end_to_end(tmp_path, capsys):
     (tmp_path / "m.json").write_text(json.dumps(items))
     import csi.cli.run_manifest as rm
     assert rm.main([str(tmp_path / "m.json"), "--out", str(tmp_path / "r.json")]) == 0
+
+
+def test_g3_zero_bad_boundaries_passes(tmp_path):
+    rows = [["s", i * 0.5, i * 0.5 + 0.01, 0.95] for i in range(20)]
+    write_csv(tmp_path / "good.csv", ["song_id", "ref_onset", "est_onset", "confidence"], rows)
+    rep = gate_g3(tmp_path / "good.csv", THRESHOLDS["g3"])
+    assert rep["n_bad_boundaries"] == 0
+    assert rep["criteria"]["bad_boundaries_flagged"]["status"] == "pass"
+    assert rep["overall"] == "pass"

@@ -80,32 +80,49 @@ def main(argv=None):
     if len(pids) < 20:
         print(f"only {len(pids)} usable pairs: too few to fit", file=sys.stderr); return 1
 
-    # dimension availability and z-scoring over all candidates seen in the key
-    vals = {d: [] for d in DIMS}
-    for p in key.values():
-        for s in (p["scores_A"], p["scores_B"]):
-            for d in DIMS:
-                if s.get(d) is not None:
-                    vals[d].append(s[d])
-    n_cands = 2 * len(key)
-    dims = [d for d in DIMS if len(vals[d]) >= 0.8 * n_cands and np.std(vals[d]) > 0]
-    dropped = [d for d in DIMS if d not in dims]
-    mu = {d: float(np.mean(vals[d])) for d in dims}; sd = {d: float(np.std(vals[d])) for d in dims}
-    z = lambda s, d: 0.0 if s.get(d) is None else (s[d] - mu[d]) / sd[d]
-    X = np.array([[z(key[p]["scores_A"], d) - z(key[p]["scores_B"], d) for d in dims] for p in pids])
-    y = np.array([pref[p] for p in pids])
-    groups = [key[p]["phrase_id"] for p in pids]
+    def _dim_stats(pair_ids):
+        vals = {d: [] for d in DIMS}
+        for p in pair_ids:
+            for s in (key[p]["scores_A"], key[p]["scores_B"]):
+                for d in DIMS:
+                    if s.get(d) is not None:
+                        vals[d].append(s[d])
+        n_cands = 2 * len(pair_ids)
+        avail = [d for d in DIMS if len(vals[d]) >= 0.8 * n_cands and np.std(vals[d]) > 0]
+        m = {d: float(np.mean(vals[d])) for d in avail}
+        s = {d: float(np.std(vals[d])) for d in avail}
+        return avail, m, s
 
+    def _design(pair_ids, avail, m, s):
+        z = lambda sc, d: 0.0 if sc.get(d) is None else (sc[d] - m[d]) / s[d]
+        return np.array([[z(key[p]["scores_A"], d) - z(key[p]["scores_B"], d) for d in avail] for p in pair_ids])
+
+    groups = [key[p]["phrase_id"] for p in pids]
     ug = sorted(set(groups)); random.Random(a.seed).shuffle(ug)
     held = set(ug[: max(1, len(ug) // 5)])
-    te = np.array([g in held for g in groups]); tr = ~te
-    fit = fit_lambdas(X[tr], y[tr], seed=a.seed)
+    pids_tr = [p for p, g in zip(pids, groups) if g not in held]
+    pids_te = [p for p, g in zip(pids, groups) if g in held]
+    dims_tr, mu_tr, sd_tr = _dim_stats(pids_tr)
+    X_tr = _design(pids_tr, dims_tr, mu_tr, sd_tr)
+    y_tr = np.array([pref[p] for p in pids_tr])
+    X_te = _design(pids_te, dims_tr, mu_tr, sd_tr)
+    y_te = np.array([pref[p] for p in pids_te])
+
+    fit = fit_lambdas(X_tr, y_tr, seed=a.seed)
     w = fit["weights_raw"]
-    eq = np.ones(len(dims))
-    s1 = fit_lambdas(X[tr] @ eq[:, None], y[tr], n_boot=2, seed=a.seed)["weights_raw"][0]  # scale for equal weights
-    ll_f, acc_f = logloss_acc(X[te], y[te], w)
-    ll_e, acc_e = logloss_acc(X[te], y[te], eq, scale=s1)
+    eq_tr = np.ones(len(dims_tr))
+    s1 = fit_lambdas(X_tr @ eq_tr[:, None], y_tr, n_boot=2, seed=a.seed)["weights_raw"][0]  # scale for equal weights
+    ll_f, acc_f = logloss_acc(X_te, y_te, w)
+    ll_e, acc_e = logloss_acc(X_te, y_te, eq_tr, scale=s1)
     use_fitted = bool(ll_f < ll_e and acc_f >= acc_e)
+
+    # Refit on all usable pairs for the reported weights and standardizer
+    dims, mu, sd = _dim_stats(list(key.keys()))
+    dropped = [d for d in DIMS if d not in dims]
+    X = _design(pids, dims, mu, sd)
+    y = np.array([pref[p] for p in pids])
+    eq = np.ones(len(dims))
+    te = np.array([g in held for g in groups])
     final = fit_lambdas(X, y, seed=a.seed)           # refit on all pairs for the reported weights
 
     report = {

@@ -18,3 +18,15 @@ def test_bad_manifest_reports_errors(tmp_path, capsys):
     p = tmp_path / "m.json"; p.write_text(json.dumps([{"id": "x", "lang": "fr"}]))
     rc = rm.main([str(p), "--out", str(tmp_path / "o.json")])
     assert rc == 1 and "need 'notes' or 'durs'" in capsys.readouterr().err
+
+
+def test_stir_export_validates(tmp_path):
+    import pytest
+    pytest.importorskip("jsonschema")
+    from csi.stir import validate_stir_document
+    out, stirp = tmp_path / "o.json", tmp_path / "stir.json"
+    rc = rm.main([str(EX / "manifest.json"), "--out", str(out), "--stir", str(stirp)])
+    assert rc == 0
+    doc = json.loads(stirp.read_text())
+    validate_stir_document(doc)
+    assert len(doc["phrases"]) == 3 and len(doc["translation_candidates"]) >= 10

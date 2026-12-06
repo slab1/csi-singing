@@ -17,17 +17,18 @@ Semantic/naturalness scorers run only with --llm-scorers (needs ANTHROPIC_API_KE
 'src' and 'src_lang'). Without it those dimensions are null and contribute 0 to the total.
 --judge adds an LLM meaning rating; --embedder adds cross-lingual embedding similarity.
 """
-import sys, json, csv, argparse
+import sys, os, json, csv, argparse
 from csi.mlce import PhraseSpec, Note, rank, default_langid
 
 
 def build_notes(item):
     if "notes" in item:
-        return [Note(n["start"], n["end"], n.get("beat_weight", 0.5)) for n in item["notes"]]
+        return [Note(n["start"], n["end"], n.get("beat_weight", 0.5), n.get("pitch_midi")) for n in item["notes"]]
     t, out = 0.0, []
     weights = item.get("weights") or [0.5] * len(item["durs"])
-    for d, w in zip(item["durs"], weights):
-        out.append(Note(t, t + d, w)); t += d
+    pitches = item.get("pitches") or [None] * len(item["durs"])
+    for d, w, p in zip(item["durs"], weights, pitches):
+        out.append(Note(t, t + d, w, p)); t += d
     return out
 
 
@@ -42,6 +43,8 @@ def validate(item):
         errs.append("lang must be 'es' or 'en'")
     if "durs" in item and "weights" in item and len(item["durs"]) != len(item["weights"]):
         errs.append("durs/weights length mismatch")
+    if "durs" in item and "pitches" in item and len(item["durs"]) != len(item["pitches"]):
+        errs.append("durs/pitches length mismatch")
     return errs
 
 
@@ -50,6 +53,8 @@ def main(argv=None, backend=None, embed_fn=None):
     ap.add_argument("manifest")
     ap.add_argument("--out", required=True)
     ap.add_argument("--csv")
+    ap.add_argument("--stir", help="optional path to write a full STIR v0.1 JSON document")
+    ap.add_argument("--song-id", default="song1", help="song_id used in STIR output")
     ap.add_argument("--epsilon", type=float, default=0.15)
     ap.add_argument("--llm-scorers", action="store_true",
                     help="add semantic (back-translation) + naturalness scorers via the LLM adapter")
@@ -58,7 +63,7 @@ def main(argv=None, backend=None, embed_fn=None):
     ap.add_argument("--lexicon", help="CMUdict-format pronunciation file: dictionary syllables + stress for English")
     ap.add_argument("--langid", help="profile.json from `csi-langid fit` (replaces the stopword heuristic)")
     ap.add_argument("--weights", help="weights.json from import_ratings.py (uses weights_to_use + its standardizer)")
-    ap.add_argument("--model", default="claude-sonnet-5-5")
+    ap.add_argument("--model", default=os.environ.get("CSI_LLM_MODEL", "claude-sonnet-4-5-20250929"))
     ap.add_argument("--cache-dir", default="llm_cache")
     a = ap.parse_args(argv)
 
@@ -79,22 +84,28 @@ def main(argv=None, backend=None, embed_fn=None):
     if a.llm_scorers:
         from csi.llm_adapter import CachedLLM, AnthropicBackend
         backend = backend or AnthropicBackend(a.model)
-        sem_llm = CachedLLM(backend, cache_dir=a.cache_dir, model=a.model, max_tokens=200)
-        nat_llm = CachedLLM(backend, cache_dir=a.cache_dir, model=a.model, max_tokens=20,
-                            system="You are a careful native-speaker language reviewer. Follow the output format exactly.")
-        sem_llm.system = ("You translate and review song lyrics. For rating requests reply with only a number; "
-                          "for translation requests reply with only the translated line.")
+        sem_llm = CachedLLM(
+            backend, cache_dir=a.cache_dir, model=a.model, max_tokens=200,
+            system=("You translate and review song lyrics. For rating requests reply with only a number; "
+                    "for translation requests reply with only the translated line."),
+        )
+        nat_llm = CachedLLM(
+            backend, cache_dir=a.cache_dir, model=a.model, max_tokens=20,
+            system="You are a careful native-speaker language reviewer. Follow the output format exactly.",
+        )
         if a.embedder and embed_fn is None:
             from csi.semantic import SentenceTransformerEmbedder
             embed_fn = SentenceTransformerEmbedder(a.embedder)
 
     items = json.load(open(a.manifest))
     results, bad = [], False
+    valid_items = []
     for it in items:
         errs = validate(it)
         if errs:
             print(f"[error] {it.get('id', '?')}: {'; '.join(errs)}", file=sys.stderr); bad = True
             continue
+        valid_items.append(it)
         spec = PhraseSpec(build_notes(it), it["lang"], budget=it.get("budget"),
                           required_concepts=it.get("required_concepts", []),
                           source_negated=it.get("source_negated", False))
@@ -114,13 +125,20 @@ def main(argv=None, backend=None, embed_fn=None):
                     rec["semantic_detail"] = sem_fn.detail[rec["text"]]
         results.append({"id": it["id"], "escalate": res["escalate"], "escalation_reasons": res["escalation_reasons"],
                         "unfitted_standardizer": res["unfitted_standardizer"],
+                        "relaxed": res["relaxed"], "strict_empty": res["strict_empty"],
                         "selected": res["selected"]["text"] if res["selected"] else None,
                         "records": res["records"]})
     json.dump(results, open(a.out, "w"), ensure_ascii=False, indent=2, default=float)
     n_esc = sum(r["escalate"] for r in results)
+    n_rel = sum(r["relaxed"] for r in results)
     n_rej = sum(rec["status"] == "rejected_hard" for r in results for rec in r["records"])
     n_all = sum(len(r["records"]) for r in results)
-    print(f"{len(results)} phrases, {n_all} candidates, {n_rej} hard-rejected, {n_esc} escalated -> {a.out}")
+    print(f"{len(results)} phrases, {n_all} candidates, {n_rej} hard-rejected, {n_rel} relaxed, {n_esc} escalated -> {a.out}")
+    if a.stir:
+        from csi.stir import build_stir_document
+        stir_doc = build_stir_document(valid_items, results, song_id=a.song_id)
+        json.dump(stir_doc, open(a.stir, "w"), ensure_ascii=False, indent=2)
+        print("wrote", a.stir)
     if a.csv:
         with open(a.csv, "w", newline="") as f:
             w = csv.writer(f)
