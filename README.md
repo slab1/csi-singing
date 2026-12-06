@@ -2,7 +2,7 @@
 
 Research tooling for **CrossLingua Singing Intelligence (CSI)**: translating sung lyrics so they stay singable on the original melody. Contains the STIR schema, the MLCE v1 constraint engine, an evaluation harness, and the scripts for the Phase 2 H1 experiment.
 
-**Status:** research code. All 74 tests pass, but only on synthetic or stubbed inputs. No real audio, singing model, live LLM call or human ratings have been used yet. See "Known limits" below.
+**Status:** research code. All 99 tests pass, but only on synthetic or stubbed inputs. No real audio, singing model, live LLM call or human ratings have been used yet. See "Known limits" below.
 
 ## Layout
 
@@ -13,6 +13,9 @@ src/csi/
   baselines.py        B0-B2 baselines (B3 is MLCE)
   syllables.py        syllabifier: Spanish rules; English via a CMUdict-format lexicon (rule-based guess if absent)
   langid.py           trainable character n-gram language ID (+ optional langdetect adapter)
+  audio.py, f0.py     WAV I/O and a numpy YIN F0 tracker (baseline; import RMVPE/CREPE output via load_f0)
+  notes.py            F0 -> STIR note events (with vibrato) -> run_manifest phrases
+  phase0.py           Phase 0 toolbox: f0, notes, and the G1/G2/G3 gate evaluators
   mlce.py             hard filters, scorers, ranking, escalation
   llm_adapter.py      Claude API backend + on-disk response cache
   semantic.py         semantic and naturalness scorers
@@ -62,6 +65,18 @@ Manifest format: see `examples/manifest_src.json` and the docstring at the top o
 
 Try it without any API: `csi-run examples/manifest.json --out /tmp/results.json --csv /tmp/results.csv` and `python examples/smoke_test.py`.
 
+## Phase 0 toolbox
+
+```bash
+csi-phase0 f0 song.wav --out song_f0.csv                   # YIN baseline; or import RMVPE/CREPE output (CSV time_s,f0_hz[,confidence])
+csi-phase0 notes song_f0.csv --out song_notes.json --tempo 96 --lang es
+csi-phase0 g2 pairs.csv --out g2.json                      # pairs.csv: song_id,ref_f0,est_f0[,cause]
+csi-phase0 g3 words.csv --out g3.json                      # words.csv: song_id,ref_onset,est_onset[,confidence]
+csi-phase0 g1 clips.csv --ratings ratings.csv --out g1.json  # clips.csv: arm,clip_id,cer[,intelligibility,f0_cents]; arm REF = real recordings
+```
+
+`notes` writes STIR-schema note events, a provenance record, and `manifest_items` ready for `csi-gen` / `csi-run` (add `src`, `src_lang`, `candidates`). The gate commands print pass/fail per criterion using the proposed thresholds in `docs/CSI_Phase0_Protocol.md`; freeze them in the pre-registration and pass that file with `--thresholds`. A criterion without data is reported `missing` and the gate `incomplete`, never `pass`.
+
 ## CI/CD (GitHub Actions)
 
 `.github/workflows/ci.yml` runs on every push to `main`, every pull request, and on demand:
@@ -80,6 +95,9 @@ Nothing is published to PyPI, and no secrets are needed: the workflow uses the b
 
 ## Known limits
 
+- The YIN tracker is a baseline: on synthetic singing it is exact when clean and at 10 dB SNR but fails at 5 dB white noise, and it assumes one voice. It has never seen real recordings or polyphonic mixes; run RMVPE/CREPE for gate G2 and import their output.
+- Note extraction is pitch-only: repeated notes of the same pitch with no rest merge into one note (onsets must come from the audio or the alignment step), and its thresholds are untuned on real singing.
+- Gate thresholds are the protocol's proposed starting values, not benchmarks.
 - English syllables are guesses unless you supply a lexicon (`--lexicon`); words missing from it fall back to the guess (`csi.syllables.lexicon_misses` lists them). ARPAbet syllable boundaries use a standard maximal-onset rule, not a gold-standard syllabification.
 - Language ID was only tested on a tiny hand-written corpus (40 lines per language, 10 held-out lines); fit it on a real corpus and check it on held-out lyrics before real runs. The stopword heuristic remains the default when no profile is given.
 - `SentenceTransformerEmbedder` and `LangdetectLangID` are untested; without an embedder, back-translation similarity is lexical and penalizes paraphrase.
