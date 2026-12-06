@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CSI Studio — Cross-Lingual Singing Translation</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">CSI</div>
+      <div>
+        <h1>CSI Studio</h1>
+        <p class="subtitle">Cross-Lingual Singing Translation · STIR v0.1 &amp; MLCE v1</p>
+      </div>
+    </div>
+    <nav class="nav-tabs" role="tablist" aria-label="Workspace Views">
+      <button type="button" class="tab-btn active" data-tab="studio" role="tab" aria-selected="true">Audio Pipeline Studio</button>
+      <button type="button" class="tab-btn" data-tab="workbench" role="tab" aria-selected="false">MLCE Lyric Workbench</button>
+    </nav>
+    <div class="status-cluster">
+      <span id="health-pill" class="pill pill-muted">Checking API…</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: AUDIO PIPELINE STUDIO -->
+    <section id="tab-studio" class="tab-panel active">
+      <div class="studio-grid">
+        <!-- LEFT COLUMN: UPLOAD + RIGHTS + RECENT JOBS -->
+        <aside class="sidebar-col">
+          <div class="card">
+            <div class="card-header">
+              <h2>New Translation Job</h2>
+              <span class="badge">Modules 1–7</span>
+            </div>
+            <form id="job-form" class="form-stack">
+              <div class="field">
+                <label for="audio-file">Vocal or Song Mix Audio (.wav, .mp3, .flac)</label>
+                <input id="audio-file" name="file" type="file" accept="audio/*" required />
+              </div>
+
+              <div class="row-2">
+                <div class="field">
+                  <label for="song-id">Song ID</label>
+                  <input id="song-id" name="song_id" type="text" value="song1" required />
+                </div>
+                <div class="field">
+                  <label for="tempo-bpm">Tempo (BPM)</label>
+                  <input id="tempo-bpm" name="tempo_bpm" type="number" step="0.5" min="30" max="300" value="110" />
+                </div>
+              </div>
+
+              <div class="row-2">
+                <div class="field">
+                  <label for="source-lang">Source Language</label>
+                  <select id="source-lang" name="source_language">
+                    <option value="en" selected>English (en)</option>
+                    <option value="es">Spanish (es)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="target-lang">Target Language</label>
+                  <select id="target-lang" name="target_language">
+                    <option value="es" selected>Spanish (es)</option>
+                    <option value="en">English (en)</option>
+                  </select>
+                </div>
+              </div>
+
+              <fieldset class="rights-box">
+                <legend>Rights Attestation (Required)</legend>
+                <div class="field">
+                  <label for="rights-status">Rights Status</label>
+                  <select id="rights-status" name="rights_status">
+                    <option value="owned" selected>Owned (original / master owner)</option>
+                    <option value="licensed">Licensed (third-party clearance)</option>
+                    <option value="public_domain">Public Domain</option>
+                    <option value="unverified">Unverified (blocked when enforcement enabled)</option>
+                  </select>
+                </div>
+                <div class="row-2">
+                  <div class="field">
+                    <label for="licensor">Licensor / Rights Holder</label>
+                    <input id="licensor" name="licensor" type="text" placeholder="Artist or label name" />
+                  </div>
+                  <div class="field">
+                    <label for="license-ref">License Ref (optional)</label>
+                    <input id="license-ref" name="license_ref" type="text" placeholder="Contract / CC-BY ID" />
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="voice-consent-ref">Voice Consent Ref (optional)</label>
+                  <input id="voice-consent-ref" name="voice_consent_ref" type="text" placeholder="Singer consent ID" />
+                </div>
+                <div class="field">
+                  <span class="field-label">Permitted Uses</span>
+                  <div class="check-row">
+                    <label><input type="checkbox" name="permitted_use" value="research" checked /> Research</label>
+                    <label><input type="checkbox" name="permitted_use" value="internal_demo" /> Internal Demo</label>
+                    <label><input type="checkbox" name="permitted_use" value="commercial_release" /> Commercial</label>
+                  </div>
+                </div>
+                <p id="rights-hint" class="hint-text"></p>
+              </fieldset>
+
+              <details class="advanced-box">
+                <summary>Pipeline &amp; Synthesis Options</summary>
+                <div class="form-stack" style="margin-top: 0.75rem;">
+                  <div class="row-2">
+                    <div class="field">
+                      <label for="f0-tracker">F0 Tracker</label>
+                      <select id="f0-tracker" name="f0_tracker">
+                        <option value="auto" selected>Auto (RMVPE/CREPE -&gt; YIN)</option>
+                        <option value="rmvpe">RMVPE</option>
+                        <option value="crepe">CREPE</option>
+                        <option value="yin">YIN (baseline)</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="revise-rounds">REFFLY Revise Rounds</label>
+                      <input id="revise-rounds" name="revise_rounds" type="number" min="0" max="5" value="2" />
+                    </div>
+                  </div>
+
+                  <div class="row-2">
+                    <div class="field">
+                      <label for="synthesizer">Synthesizer Backend</label>
+                      <select id="synthesizer" name="synthesizer">
+                        <option value="auto" selected>Auto (SoulX -&gt; YingMusic -&gt; Dev)</option>
+                        <option value="soulx">SoulX-Singer</option>
+                        <option value="yingmusic">YingMusic-Singer</option>
+                        <option value="dev">SineFormant Dev</option>
+                      </select>
+                    </div>
+                    <div class="field checkbox-align">
+                      <label><input id="synthesize-toggle" type="checkbox" checked /> Run Synthesis &amp; Mix</label>
+                      <label><input id="passthrough-toggle" type="checkbox" checked /> Allow Solo-Vocal Passthrough</label>
+                    </div>
+                  </div>
+
+                  <div class="field">
+                    <label for="source-lyrics">Source Lyrics Override (one phrase per line, optional)</label>
+                    <textarea id="source-lyrics" rows="2" placeholder="Leave blank to auto-populate from WhisperX alignment"></textarea>
+                  </div>
+                  <div class="field">
+                    <label for="candidates-json">Custom Candidates JSON (optional, e.g. {"*": ["Te quiero hoy"]})</label>
+                    <textarea id="candidates-json" rows="2" placeholder='{"*": ["Te quiero hoy", "Mi corazón"]}'></textarea>
+                  </div>
+                </div>
+              </details>
+
+              <button id="submit-job-btn" type="submit" class="btn-primary">Run Translation Pipeline</button>
+              <div id="job-feedback" class="feedback" hidden></div>
+              <div id="progress-wrap" class="progress-wrap" hidden>
+                <div class="progress-meta">
+                  <span id="progress-label">Pending…</span>
+                  <span id="progress-pct">0%</span>
+                </div>
+                <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Recent Jobs</h2>
+              <button id="refresh-jobs-btn" type="button" class="btn-ghost btn-sm">Refresh</button>
+            </div>
+            <ul id="jobs-list" class="jobs-list">
+              <li class="muted-empty">No jobs yet.</li>
+            </ul>
+          </div>
+        </aside>
+
+        <!-- RIGHT COLUMN: INTERACTIVE STIR & SCOREBOARD INSPECTOR -->
+        <section class="workspace-col">
+          <div id="empty-result-card" class="card empty-hero">
+            <h2>STIR v0.1 Workspace</h2>
+            <p>Submit an audio file or pick a completed job from the history list to inspect stems, extracted melody notes, WhisperX alignment, MLCE candidate rankings, IPA sequences, and objective F0 scoreboard gates.</p>
+          </div>
+
+          <div id="result-view" hidden>
+            <!-- SUMMARY HEADER -->
+            <div class="card">
+              <div class="result-top">
+                <div>
+                  <h2 id="res-song-title">Song</h2>
+                  <p id="res-meta" class="subtitle"></p>
+                </div>
+                <div class="action-row">
+                  <span id="res-rights-badge" class="pill">rights</span>
+                  <button id="download-stir-btn" type="button" class="btn-secondary btn-sm">Download STIR JSON</button>
+                </div>
+              </div>
+              <div id="res-stats-grid" class="stats-grid"></div>
+            </div>
+
+            <!-- MELODY & WORD ALIGNMENT PIANO ROLL -->
+            <div class="card">
+              <div class="card-header">
+                <h2>Melody Contour &amp; Word Alignment</h2>
+                <span id="canvas-hover-info" class="mono-note">Hover notes for MIDI / timing details</span>
+              </div>
+              <div class="canvas-wrap">
+                <canvas id="melody-canvas" width="900" height="240"></canvas>
+              </div>
+            </div>
+
+            <!-- AUDIO PLAYERS & OBJECTIVE PITCH SCOREBOARD -->
+            <div class="card">
+              <div class="card-header">
+                <h2>Stems, Synthesized Renders &amp; Scoreboard Gate</h2>
+                <span class="badge">Modules 1, 6 &amp; 7</span>
+              </div>
+              <div id="audio-scoreboard-grid" class="audio-grid"></div>
+            </div>
+
+            <!-- TRANSCRIPT & PHRASE CANDIDATES -->
+            <div class="card">
+              <div class="card-header">
+                <h2>Transcript &amp; Phrase Candidates (MLCE + IPA)</h2>
+                <span class="badge">Modules 2, 4 &amp; 5</span>
+              </div>
+              <div id="transcript-box" class="transcript-box" hidden></div>
+              <div id="phrases-container" class="phrases-stack"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- TAB 2: MLCE LYRIC WORKBENCH -->
+    <section id="tab-workbench" class="tab-panel" hidden>
+      <div class="workbench-grid">
+        <div class="card">
+          <div class="card-header">
+            <h2>Phrase Constraint Input</h2>
+            <button id="wb-load-example" type="button" class="btn-ghost btn-sm">Load Example</button>
+          </div>
+          <form id="wb-form" class="form-stack">
+            <div class="row-2">
+              <div class="field">
+                <label for="wb-src-lang">Source Language</label>
+                <select id="wb-src-lang">
+                  <option value="en" selected>English (en)</option>
+                  <option value="es">Spanish (es)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="wb-tgt-lang">Target Language</label>
+                <select id="wb-tgt-lang">
+                  <option value="es" selected>Spanish (es)</option>
+                  <option value="en">English (en)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="row-2">
+              <div class="field">
+                <label for="wb-durs">Note Durations (comma-separated sec)</label>
+                <input id="wb-durs" type="text" value="0.4, 0.4, 0.4, 0.4, 0.4" required />
+              </div>
+              <div class="field">
+                <label for="wb-pitches">MIDI Pitches (comma-separated)</label>
+                <input id="wb-pitches" type="text" value="60, 62, 64, 65, 67" />
+              </div>
+            </div>
+
+            <div class="row-2">
+              <div class="field">
+                <label for="wb-budget">Syllable Budget</label>
+                <input id="wb-budget" type="number" min="1" max="64" value="5" />
+              </div>
+              <div class="field">
+                <label for="wb-concepts">Required Concepts (comma-separated)</label>
+                <input id="wb-concepts" type="text" placeholder="e.g. amor, noche" />
+              </div>
+            </div>
+
+            <div class="check-row">
+              <label><input id="wb-negated" type="checkbox" /> Source phrase contains negation</label>
+              <label><input id="wb-emit-stir" type="checkbox" checked /> Emit STIR v0.1 JSON</label>
+            </div>
+
+            <div class="field">
+              <label for="wb-candidates">Candidate Lyrics (one per line)</label>
+              <textarea id="wb-candidates" rows="5">Te quiero mucho
+the love of my life
+Siempre te amaré hoy
+Canto en la noche</textarea>
+            </div>
+
+            <button type="submit" class="btn-primary">Rank Candidates</button>
+            <div id="wb-error" class="feedback error" hidden></div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Ranked Candidates &amp; STIR Output</h2>
+            <span id="wb-escalate-badge" class="pill pill-muted">Ready</span>
+          </div>
+          <div id="wb-results" class="phrases-stack">
+            <p class="muted-empty">Submit candidates to inspect MLCE hard filters and multi-objective scores.</p>
+          </div>
+          <details id="wb-stir-details" class="advanced-box" hidden style="margin-top: 1rem;">
+            <summary>Generated STIR v0.1 Document</summary>
+            <pre id="wb-stir-pre" class="json-pre"></pre>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

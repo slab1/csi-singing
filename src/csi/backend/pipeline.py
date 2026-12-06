@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -78,32 +79,41 @@ def run_pipeline(
     llm_model: Optional[str] = None,
     cache_dir: Optional[Path] = None,
     allow_passthrough: bool = True,
+    f0_tracker: str = "auto",
+    revise_rounds: int = 2,
     synthesize: bool = False,
     synthesizer: str = "auto",
     seed: int = 0,
+    rights: Optional[dict] = None,
     progress_cb: Optional[Callable[[float], None]] = None,
 ) -> dict:
-    """Execute separation -> F0 -> note segmentation -> MLCE ranking -> optional Modules 5-7 -> STIR v0.1."""
+    """Execute separation -> ASR alignment -> F0 -> note segmentation -> MLCE/REFFLY -> optional Modules 5-7 -> STIR v0.1."""
     def _prog(p: float) -> None:
         if progress_cb is not None:
             progress_cb(p)
 
     _prog(0.1)
     stems_info = run_demucs_separation(audio_file_path, work_dir, allow_passthrough=allow_passthrough)
-    _prog(0.3)
+    _prog(0.25)
 
-    from csi.audio import load_wav
-    from csi.f0 import yin_f0
+    from csi.f0 import extract_f0
     from csi.notes import segment_notes, manifest_items
-    from csi.mlce import PhraseSpec, Note, rank, default_langid
+    from csi.mlce import PhraseSpec, Note, rank, default_langid, critique_and_revise
     from csi.stir import build_stir_document, validate_stir_document
+    from csi.transcription import transcribe_and_align, align_phrases_with_words
     from csi.backend.storage import get_storage
 
     storage = get_storage(work_dir)
-    x, sr = load_wav(str(stems_info["lead_vocal"]), 16000)
-    tr = yin_f0(x, sr, hop=0.01)
+    tr, sr, tracker_name = extract_f0(stems_info["lead_vocal"], sr=16000, hop_s=0.01, tracker=f0_tracker)
     ns = segment_notes(tr)
     manifest_list = manifest_items(ns, tempo_bpm=tempo_bpm, lang=target_language)
+    _prog(0.4)
+
+    transcript, word_segments, asr_method = transcribe_and_align(
+        stems_info["lead_vocal"], language=source_language
+    )
+    if word_segments:
+        align_phrases_with_words(manifest_list, word_segments, src_lang=source_language)
     _prog(0.5)
 
     if lexicon_path:
@@ -122,10 +132,9 @@ def run_pipeline(
         langid_fn = CharNgramLangID.load(str(lidp))
 
     llm = None
-    if source_lyrics:
+    has_src_phrases = bool(source_lyrics) or any(it.get("src") for it in manifest_list)
+    if has_src_phrases and os.environ.get("ANTHROPIC_API_KEY"):
         from csi.llm_adapter import CachedLLM, AnthropicBackend, DEFAULT_MODEL
-        from csi.cli.gen_candidates import pool
-        from csi import baselines as bl
         eff_model = llm_model or DEFAULT_MODEL
         llm = CachedLLM(
             AnthropicBackend(eff_model),
@@ -136,21 +145,30 @@ def run_pipeline(
     run_results = []
     for idx, it in enumerate(manifest_list):
         pid = it["id"]
-        cands = (candidates_by_phrase or {}).get(pid) or (candidates_by_phrase or {}).get("*")
-        if not cands and llm is not None and idx < len(source_lyrics):
-            it["src"] = source_lyrics[idx]
-            it["src_lang"] = source_language
-            ph = bl.Phrase(source_lyrics[idx], len(it["notes"]), it.get("budget") or len(it["notes"]),
-                           source_language, target_language)
-            cands = pool(llm, ph, n_per_variant=4)
-        it["candidates"] = cands or []
-
         notes_obj = [
             Note(n["start"], n["end"], n.get("beat_weight", 0.5), n.get("pitch_midi"))
             for n in it["notes"]
         ]
         spec = PhraseSpec(notes_obj, it["lang"], budget=it.get("budget", len(notes_obj)))
-        res = rank(it["candidates"], spec, langid=langid_fn)
+
+        cands = (candidates_by_phrase or {}).get(pid) or (candidates_by_phrase or {}).get("*")
+        if not cands and llm is not None:
+            from csi.cli.gen_candidates import pool
+            from csi import baselines as bl
+            src_txt = (source_lyrics[idx] if source_lyrics and idx < len(source_lyrics) else it.get("src"))
+            if src_txt:
+                it["src"] = src_txt
+                it["src_lang"] = source_language
+                ph = bl.Phrase(src_txt, len(notes_obj), spec.budget, source_language, target_language)
+                cands = pool(llm, ph, n_per_variant=4)
+                if revise_rounds > 0:
+                    cands = critique_and_revise(
+                        cands, spec, llm, src_text=src_txt, src_lang=source_language,
+                        max_rounds=revise_rounds, langid=langid_fn,
+                    )
+        it["candidates"] = cands or []
+
+        res = rank(it["candidates"], spec, langid=langid_fn, source_conf=it.get("source_conf", 1.0))
         run_results.append({
             "id": pid,
             "escalate": res["escalate"],
@@ -188,13 +206,22 @@ def run_pipeline(
         run_results,
         song_id=song_id,
         source_language=source_language,
+        rights=rights,
         stems=stem_entries,
-        provenance_component=f"{stems_info['separator']}+csi.f0.yin+csi.mlce",
+        provenance_component=f"{stems_info['separator']}+{asr_method}+csi.f0.{tracker_name}+csi.mlce",
+        transcript=transcript,
+        segments=word_segments or None,
     )
 
     if synthesize:
         from csi.phonetics import text_to_phonetic_sequence
-        from csi.synthesis import build_alignment, get_synthesizer, to_stir_render
+        from csi.synthesis import (
+            YingMusicSingerAdapter,
+            build_alignment,
+            evaluate_render_pitch,
+            get_synthesizer,
+            to_stir_render,
+        )
         from csi.mixing import mix_vocals_and_instrumental
 
         synth_backend = get_synthesizer(synthesizer)
@@ -240,7 +267,8 @@ def run_pipeline(
                 phrase_offset_s=ph["start_seconds"],
             )
             raw_wav = work_dir / f"{song_id}_{ren_id}_vocal.wav"
-            synth_backend.synthesize(
+            used_synth = synth_backend
+            used_synth.synthesize(
                 text=cand["text"],
                 lang=cand["language"],
                 phonetic_sequence=seq,
@@ -250,6 +278,39 @@ def run_pipeline(
                 seed=seed,
                 sr=int(sr),
             )
+            eval_rec = evaluate_render_pitch(
+                render_id=ren_id,
+                wav_path=raw_wav,
+                notes=ph_notes,
+                evaluation_id=f"er{idx:03d}",
+                tracker=f0_tracker,
+            )
+            # Blueprint fallback: if primary SoulX fails pitch gate, fall back to YingMusic-Singer when configured
+            if (
+                eval_rec["gate_decision"] == "fail"
+                and synthesizer == "auto"
+                and used_synth.name == "soulx-singer"
+                and os.environ.get("CSI_YINGMUSIC_CMD")
+            ):
+                used_synth = YingMusicSingerAdapter()
+                used_synth.synthesize(
+                    text=cand["text"],
+                    lang=cand["language"],
+                    phonetic_sequence=seq,
+                    alignment=aln,
+                    notes=ph_notes,
+                    out_wav=raw_wav,
+                    seed=seed,
+                    sr=int(sr),
+                )
+                eval_rec = evaluate_render_pitch(
+                    render_id=ren_id,
+                    wav_path=raw_wav,
+                    notes=ph_notes,
+                    evaluation_id=f"er{idx:03d}",
+                    tracker=f0_tracker,
+                )
+
             mix_wav = work_dir / f"{song_id}_{ren_id}_mix.wav"
             mix_vocals_and_instrumental(raw_wav, stems_info.get("instrumental"), mix_wav, sr=int(sr))
             stored_uri = storage.put_file(mix_wav, f"renders/{mix_wav.name}")
@@ -257,13 +318,14 @@ def run_pipeline(
                 render_id=ren_id,
                 alignment_id=aln_id,
                 wav_path=mix_wav,
-                synthesizer=synth_backend.name,
+                synthesizer=used_synth.name,
                 seed=seed,
             )
             ren["uri"] = stored_uri
             phonetic_sequences.append(seq)
             alignments.append(aln)
             renders.append(ren)
+            stir_doc["evaluations"].append(eval_rec)
 
         stir_doc["phonetic_sequences"] = phonetic_sequences
         stir_doc["alignments"] = alignments

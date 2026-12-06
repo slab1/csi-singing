@@ -1,0 +1,6 @@
+{
+  "name": "CSI Studio",
+  "description": "Cross-Lingual Singing Translation Studio (STIR v0.1 & MLCE v1)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

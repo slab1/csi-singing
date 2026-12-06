@@ -59,6 +59,8 @@ def main(argv=None, backend=None):
     ap.add_argument("--cache-dir", default="llm_cache")
     ap.add_argument("--temperature", type=float, default=None)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--revise-rounds", type=int, default=0,
+                    help="run up to K REFFLY critique-and-revise rounds if no candidate passes hard filters")
     ap.add_argument("--lexicon", help="CMUdict-format file for English syllable counts (B0/B2 budgets)")
     a = ap.parse_args(argv)
 
@@ -70,11 +72,20 @@ def main(argv=None, backend=None):
                     model=a.model, temperature=a.temperature)
     items = json.load(open(a.manifest))
     syl = lambda t, l: count_syllables(t, l)
+    from csi.mlce import PhraseSpec, critique_and_revise
     for it in items:
         notes = build_notes(it)
         ph = bl.Phrase(it["src"], len(notes), it.get("budget") or len(notes), it["src_lang"], it["lang"])
         it["baselines"] = {"B0": bl.b0(ph, llm, syl), "B1": bl.b1(ph, llm), "B2": bl.b2(ph, llm, syl)}
-        it["candidates"] = pool(llm, ph, a.n_per_variant)
+        cands = pool(llm, ph, a.n_per_variant)
+        if a.revise_rounds > 0 and not a.dry_run:
+            spec = PhraseSpec(notes, it["lang"], budget=it.get("budget"),
+                              required_concepts=it.get("required_concepts", []),
+                              source_negated=it.get("source_negated", False))
+            cands = critique_and_revise(
+                cands, spec, llm, src_text=it["src"], src_lang=it["src_lang"], max_rounds=a.revise_rounds
+            )
+        it["candidates"] = cands
     if a.dry_run:
         print(f"dry run: {rec.n} API calls would be made for {len(items)} phrases "
               f"(~{rec.n / max(len(items), 1):.0f} per phrase, before cache hits)")

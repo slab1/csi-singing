@@ -30,6 +30,8 @@ def build_stir_document(
     phonetic_sequences: list[dict] | None = None,
     alignments: list[dict] | None = None,
     renders: list[dict] | None = None,
+    transcript: dict | None = None,
+    segments: list[dict] | None = None,
 ) -> dict:
     """Convert manifest items + csi-run results into a STIR v0.1-compliant document."""
     by_id = {r["id"]: r for r in run_results}
@@ -166,6 +168,10 @@ def build_stir_document(
         doc["alignments"] = alignments
     if renders is not None:
         doc["renders"] = renders
+    if transcript is not None:
+        doc["transcript"] = transcript
+    if segments is not None:
+        doc["segments"] = segments
     return doc
 
 

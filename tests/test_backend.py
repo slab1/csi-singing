@@ -18,6 +18,15 @@ def test_health():
     assert res.json()["status"] == "ok"
 
 
+def test_frontend_ui_served():
+    client = TestClient(backend_app.app)
+    res = client.get("/")
+    assert res.status_code == 200
+    assert "CSI Studio" in res.text
+    assert client.get("/static/styles.css").status_code == 200
+    assert client.get("/static/app.js").status_code == 200
+
+
 def test_mlce_rank_endpoint():
     client = TestClient(backend_app.app)
     res = client.post(
@@ -50,6 +59,25 @@ def test_api_job_lifecycle(tmp_path, monkeypatch):
     write_wav(str(wav_path), x, 16000)
 
     client = TestClient(backend_app.app)
+
+    # Unverified upload rejected by default rights attestation gate
+    with open(wav_path, "rb") as f:
+        bad_unverified = client.post(
+            "/api/v1/jobs",
+            files={"file": ("test.wav", f, "audio/wav")},
+            data={"song_id": "test_song"},
+        )
+    assert bad_unverified.status_code == 422
+
+    # Licensed audio requires non-empty licensor
+    with open(wav_path, "rb") as f:
+        bad_licensed = client.post(
+            "/api/v1/jobs",
+            files={"file": ("test.wav", f, "audio/wav")},
+            data={"song_id": "test_song", "rights_status": "licensed", "licensor": ""},
+        )
+    assert bad_licensed.status_code == 422
+
     with open(wav_path, "rb") as f:
         response = client.post(
             "/api/v1/jobs",
@@ -62,6 +90,10 @@ def test_api_job_lifecycle(tmp_path, monkeypatch):
                 "candidates_json": json.dumps({"*": ["Te amo", "Corazón"]}),
                 "synthesize": "true",
                 "synthesizer": "dev",
+                "rights_status": "owned",
+                "licensor": "Test Owner",
+                "permitted_uses_json": json.dumps(["research", "internal_demo"]),
+                "voice_consent_ref": "consent-ref-1",
             },
         )
     assert response.status_code == 200
@@ -81,6 +113,30 @@ def test_api_job_lifecycle(tmp_path, monkeypatch):
     doc = doc_res.json()
     assert doc["stir_version"] == "0.1.0"
     assert doc["song"]["song_id"] == "test_song"
+    assert doc["song"]["rights"]["status"] == "owned"
+    assert doc["song"]["rights"]["licensor"] == "Test Owner"
+    assert doc["song"]["rights"]["voice_consent_ref"] == "consent-ref-1"
     assert doc["stems"][0]["stem_id"] == "stem1"
     assert len(doc["notes"]) == 3
     assert len(doc["renders"]) >= 1
+    assert any(
+        e["kind"] == "automatic" and e["target_id"].startswith("ren")
+        for e in doc["evaluations"]
+    )
+
+    jobs_res = client.get("/api/v1/jobs")
+    assert jobs_res.status_code == 200
+    assert any(j["job_id"] == job_id and j["song_id"] == "test_song" for j in jobs_res.json())
+
+    stem_audio = client.get(f"/api/v1/jobs/{job_id}/audio/stem1")
+    assert stem_audio.status_code == 200
+    assert stem_audio.content[:4] == b"RIFF"
+
+    render_id = doc["renders"][0]["render_id"]
+    render_audio = client.get(f"/api/v1/jobs/{job_id}/audio/{render_id}")
+    assert render_audio.status_code == 200
+    assert render_audio.content[:4] == b"RIFF"
+
+    assert client.get(f"/api/v1/jobs/{job_id}/audio/missing99").status_code == 404
+
+

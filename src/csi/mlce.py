@@ -354,3 +354,70 @@ def rank(candidates, spec, weights=None, standardizer=None, semantic_fn=None,
     if reasons and live:
         live[0]["status"] = "escalated" if out["escalate"] else live[0]["status"]
     return out
+
+
+REVISE_PROMPT = (
+    "Source lyric ({src_lang}): {src_text}\n"
+    "Current {tgt_lang} draft: {draft}\n"
+    "Target melody: {n_notes} notes, aim for {budget} syllables (currently {cur_syl} syllables).\n"
+    "Constraint violations: {issues}.\n"
+    "Revise minimally to fix all constraints while preserving meaning. Return only the revised lyric."
+)
+
+
+def critique_and_revise(
+    candidates: list[str],
+    spec: PhraseSpec,
+    llm,
+    *,
+    src_text: str,
+    src_lang: str,
+    max_rounds: int = 2,
+    langid=default_langid,
+) -> list[str]:
+    """REFFLY-style iterative critique loop: if no candidate passes strict hard_filters(),
+    feed specific constraint violations back to `llm` to revise the closest draft.
+    Returns deduplicated candidate pool (original drafts + any revisions).
+    """
+    pool = [c for c in dict.fromkeys(candidates) if c]
+    if not pool or max_rounds <= 0:
+        return pool
+
+    def _passing(cands):
+        return [c for c in cands if not hard_filters(c, spec, langid, budget_tol=1)]
+
+    if _passing(pool):
+        return pool
+
+    # Pick draft with fewest violations + closest syllable count to revise
+    def _loss(c):
+        why = hard_filters(c, spec, langid, budget_tol=1)
+        syl_n = count_syllables(c, spec.lang)
+        return (len(why), abs(syl_n - spec.budget))
+
+    draft = min(pool, key=_loss)
+    for rnd in range(1, max_rounds + 1):
+        why = hard_filters(draft, spec, langid, budget_tol=1)
+        prosody_val, prosody_reasons = score_prosody(draft, spec)
+        issues = list(why)
+        if prosody_val is not None and prosody_val < 0.5:
+            issues.extend(prosody_reasons)
+        if not issues:
+            break
+        prompt = REVISE_PROMPT.format(
+            src_lang=src_lang,
+            src_text=src_text,
+            tgt_lang=spec.lang,
+            draft=draft,
+            n_notes=len(spec.notes),
+            budget=spec.budget,
+            cur_syl=count_syllables(draft, spec.lang),
+            issues="; ".join(issues),
+        )
+        revised = llm(prompt).strip()
+        if revised and revised not in pool:
+            pool.append(revised)
+        draft = revised or draft
+        if not hard_filters(draft, spec, langid, budget_tol=1):
+            break
+    return pool

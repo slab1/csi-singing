@@ -48,8 +48,11 @@ else:
                 candidates_by_phrase=payload.get("candidates_by_phrase"),
                 source_lyrics=payload.get("source_lyrics"),
                 allow_passthrough=bool(payload.get("allow_passthrough", True)),
+                f0_tracker=payload.get("f0_tracker", "auto"),
+                revise_rounds=int(payload.get("revise_rounds", 2)),
                 synthesize=bool(payload.get("synthesize", False)),
                 synthesizer=payload.get("synthesizer", "auto"),
+                rights=payload.get("rights"),
                 progress_cb=lambda p: _write_status("processing", p),
             )
             out_path = Path(work_dir) / f"{job_id}_stir.json"

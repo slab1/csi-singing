@@ -229,3 +229,62 @@ def to_stir_render(
         "seed": int(seed),
         "provenance_id": provenance_id,
     }
+
+
+def evaluate_render_pitch(
+    *,
+    render_id: str,
+    wav_path: Path,
+    notes: list[Note],
+    evaluation_id: str = "er1",
+    provenance_id: str = "p1",
+    max_median_cents: float = 50.0,
+    min_rpa: float = 0.80,
+    tracker: str = "auto",
+) -> dict:
+    """Objective scoreboard check on a synthesized vocal WAV against target Note pitches."""
+    from csi.f0 import extract_f0
+    from csi.metrics import f0_metrics
+
+    tr, _sr, _tname = extract_f0(wav_path, sr=16000, hop_s=0.01, tracker=tracker)
+    ref_hz = np.zeros_like(tr.times)
+    for n in notes:
+        midi = 60.0 if n.pitch_midi is None else float(n.pitch_midi)
+        f0 = 440.0 * (2.0 ** ((midi - 69.0) / 12.0))
+        mask = (tr.times >= n.start) & (tr.times <= n.end)
+        ref_hz[mask] = f0
+
+    m = f0_metrics(ref_hz, tr.f0)
+    both = (ref_hz > 0) & (tr.f0 > 0)
+    if both.sum() > 0:
+        cents = 1200.0 * np.log2(tr.f0[both] / ref_hz[both])
+        f0_rmse_cents = float(np.sqrt(np.mean(cents ** 2)))
+    else:
+        f0_rmse_cents = float("nan")
+
+    med = m["median_abs_cents"]
+    passed = (
+        not np.isnan(med)
+        and med <= max_median_cents
+        and m["rpa"] >= min_rpa
+    )
+    metrics_out = {
+        "rpa": round(float(m["rpa"]), 4),
+        "rca": round(float(m["rca"]), 4),
+        "octave_error_rate": round(float(m["octave_error_rate"]), 4),
+        "voicing_recall": round(float(m["voicing_recall"]), 4),
+    }
+    if not np.isnan(med):
+        metrics_out["f0_cents_median"] = round(float(med), 3)
+    if not np.isnan(f0_rmse_cents):
+        metrics_out["f0_rmse_cents"] = round(f0_rmse_cents, 3)
+
+    return {
+        "evaluation_id": evaluation_id,
+        "target_id": render_id,
+        "kind": "automatic",
+        "metrics": metrics_out,
+        "failure_modes": [] if passed else ["off_melody"],
+        "gate_decision": "pass" if passed else "fail",
+        "provenance_id": provenance_id,
+    }

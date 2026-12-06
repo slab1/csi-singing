@@ -119,3 +119,32 @@ def resample_track(track, ref_times, tol=None):
     ok = np.abs(track.times[pick] - ref_times) <= tol
     return F0Track(np.asarray(ref_times, float), np.where(ok, track.f0[pick], 0.0),
                    np.where(ok, track.confidence[pick], 0.0))
+
+
+def extract_f0(audio_path, sr=16000, hop_s=0.01, tracker="auto"):
+    """Extract F0 from `audio_path` using RMVPE/CREPE if configured, else baseline YIN.
+
+    Returns (F0Track, sample_rate, tracker_name).
+    External neural trackers can be wired via CSI_RMVPE_CMD or CSI_CREPE_CMD
+    (formatting `{audio}` and `{out_csv}` -> columns time_s,f0_hz[,confidence]).
+    """
+    import os
+    import subprocess
+    from pathlib import Path
+    from csi.audio import load_wav
+
+    ap = Path(audio_path)
+    cmd_map = {
+        "rmvpe": os.environ.get("CSI_RMVPE_CMD"),
+        "crepe": os.environ.get("CSI_CREPE_CMD"),
+    }
+    order = [tracker] if tracker in cmd_map else (["rmvpe", "crepe"] if tracker == "auto" else [])
+    for name in order:
+        tmpl = cmd_map.get(name)
+        if tmpl:
+            out_csv = ap.with_suffix(f".{name}.csv")
+            subprocess.run(tmpl.format(audio=str(ap), out_csv=str(out_csv)), shell=True, check=True)
+            return load_f0(out_csv, hop_s=hop_s), sr, name
+
+    x, actual_sr = load_wav(str(ap), sr)
+    return yin_f0(x, actual_sr, hop_s=hop_s), actual_sr, "yin"
