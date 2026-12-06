@@ -105,7 +105,7 @@ def test_critique_and_revise_loop():
     )
     assert len(calls) == 1
     assert "Te quiero hoy" in pool
-    assert "exceeds_budget" in calls[0] or "outside_budget" in calls[0]
+    assert "syllable_budget" in calls[0]
 
 
 def test_evaluate_render_pitch_and_stir(tmp_path):
