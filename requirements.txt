@@ -1,0 +1,10 @@
+numpy
+scipy
+pandas
+# LLM generation and scorers (csi-gen, csi-run --llm-scorers)
+anthropic
+# development
+pytest
+jsonschema
+# optional: cross-lingual embeddings for the semantic scorer (large download)
+# sentence-transformers

@@ -1,0 +1,297 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://csi.example/schemas/stir/0.1.json",
+  "title": "STIR (Singing Translation Intermediate Representation) v0.1",
+  "description": "Provisional research schema. Version every project file; never reinterpret old versions silently.",
+  "type": "object",
+  "required": ["stir_version", "song", "stems", "notes", "provenance"],
+  "properties": {
+    "stir_version": { "const": "0.1.0" },
+    "song": { "$ref": "#/$defs/Song" },
+    "stems": { "type": "array", "items": { "$ref": "#/$defs/Stem" } },
+    "transcript": { "$ref": "#/$defs/Transcript" },
+    "segments": { "type": "array", "items": { "$ref": "#/$defs/Segment" } },
+    "notes": { "type": "array", "items": { "$ref": "#/$defs/NoteEvent" } },
+    "phrases": { "type": "array", "items": { "$ref": "#/$defs/Phrase" } },
+    "f0_contour": { "$ref": "#/$defs/F0Contour" },
+    "translation_candidates": { "type": "array", "items": { "$ref": "#/$defs/TranslationCandidate" } },
+    "phonetic_sequences": { "type": "array", "items": { "$ref": "#/$defs/PhoneticSequence" } },
+    "alignments": { "type": "array", "items": { "$ref": "#/$defs/Alignment" } },
+    "renders": { "type": "array", "items": { "$ref": "#/$defs/SynthesisRender" } },
+    "evaluations": { "type": "array", "items": { "$ref": "#/$defs/Evaluation" } },
+    "provenance": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Provenance" } }
+  },
+  "$defs": {
+    "Confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "Seconds": { "type": "number", "minimum": 0 },
+    "Id": { "type": "string", "pattern": "^[a-z]+[0-9]+$" },
+
+    "Rights": {
+      "type": "object",
+      "required": ["status", "licensor", "permitted_uses"],
+      "properties": {
+        "status": { "enum": ["owned", "licensed", "public_domain", "unverified"] },
+        "licensor": { "type": "string" },
+        "license_ref": { "type": "string" },
+        "permitted_uses": {
+          "type": "array",
+          "items": { "enum": ["research", "internal_demo", "commercial_release"] }
+        },
+        "voice_consent_ref": { "type": ["string", "null"] }
+      }
+    },
+
+    "Song": {
+      "type": "object",
+      "required": ["song_id", "source_language", "rights"],
+      "properties": {
+        "song_id": { "type": "string" },
+        "title": { "type": "string" },
+        "source_language": { "type": "string", "description": "BCP-47, e.g. en, es" },
+        "tempo_bpm": { "type": ["number", "null"] },
+        "time_signature": { "type": ["string", "null"], "pattern": "^[0-9]+/[0-9]+$" },
+        "rights": { "$ref": "#/$defs/Rights" }
+      }
+    },
+
+    "Stem": {
+      "type": "object",
+      "required": ["stem_id", "kind", "uri", "sha256"],
+      "properties": {
+        "stem_id": { "$ref": "#/$defs/Id" },
+        "kind": { "enum": ["mix", "lead_vocal", "instrumental"] },
+        "uri": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "sample_rate": { "type": "integer" },
+        "separation_confidence": { "oneOf": [{ "$ref": "#/$defs/Confidence" }, { "type": "null" }] },
+        "provenance_id": { "type": "string" }
+      }
+    },
+
+    "Transcript": {
+      "type": "object",
+      "required": ["language", "text", "verified"],
+      "properties": {
+        "language": { "type": "string" },
+        "text": { "type": "string" },
+        "verified": { "type": "boolean", "description": "true only after human verification" },
+        "asr_confidence": { "oneOf": [{ "$ref": "#/$defs/Confidence" }, { "type": "null" }] },
+        "provenance_id": { "type": "string" }
+      }
+    },
+
+    "Segment": {
+      "type": "object",
+      "required": ["segment_id", "level", "text", "start_seconds", "end_seconds", "confidence"],
+      "properties": {
+        "segment_id": { "$ref": "#/$defs/Id" },
+        "level": { "enum": ["word", "syllable", "phoneme"] },
+        "text": { "type": "string" },
+        "ipa": { "type": ["string", "null"] },
+        "parent_id": { "type": ["string", "null"] },
+        "start_seconds": { "$ref": "#/$defs/Seconds" },
+        "end_seconds": { "$ref": "#/$defs/Seconds" },
+        "voiced": { "type": ["boolean", "null"], "description": "null when unknown; unvoiced consonants have no F0" },
+        "boundary_uncertainty_seconds": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "description": "Half-width of plausible boundary error; null if not estimated"
+        },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "provenance_id": { "type": "string" }
+      }
+    },
+
+    "Vibrato": {
+      "type": "object",
+      "required": ["detected"],
+      "properties": {
+        "detected": { "type": "boolean" },
+        "rate_hz": { "type": "number", "exclusiveMinimum": 0 },
+        "depth_semitones": { "type": "number", "minimum": 0 }
+      },
+      "if": { "properties": { "detected": { "const": true } } },
+      "then": { "required": ["detected", "rate_hz", "depth_semitones"] },
+      "$comment": "rate_hz and depth_semitones are required when detected is true and omitted when false."
+    },
+
+    "NoteEvent": {
+      "type": "object",
+      "required": ["note_id", "start_seconds", "end_seconds", "pitch_midi", "voiced", "confidence", "provenance_id"],
+      "properties": {
+        "note_id": { "$ref": "#/$defs/Id" },
+        "start_seconds": { "$ref": "#/$defs/Seconds" },
+        "end_seconds": { "$ref": "#/$defs/Seconds" },
+        "pitch_midi": { "type": "number", "minimum": 0, "maximum": 127 },
+        "voiced": { "type": "boolean" },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "vibrato": { "$ref": "#/$defs/Vibrato" },
+        "provenance_id": { "type": "string" }
+      }
+    },
+
+    "F0Contour": {
+      "type": "object",
+      "required": ["uri", "hop_seconds", "n_frames", "source_model"],
+      "description": "Original continuous F0 is preserved; notes are a quantized view, not a replacement.",
+      "properties": {
+        "uri": { "type": "string" },
+        "format": { "enum": ["npy", "csv"] },
+        "hop_seconds": { "type": "number", "exclusiveMinimum": 0 },
+        "n_frames": { "type": "integer", "minimum": 1 },
+        "source_model": { "type": "string" },
+        "provenance_id": { "type": "string" }
+      }
+    },
+
+    "Phrase": {
+      "type": "object",
+      "required": ["phrase_id", "note_ids", "start_seconds", "end_seconds"],
+      "properties": {
+        "phrase_id": { "$ref": "#/$defs/Id" },
+        "note_ids": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "segment_ids": { "type": "array", "items": { "type": "string" } },
+        "start_seconds": { "$ref": "#/$defs/Seconds" },
+        "end_seconds": { "$ref": "#/$defs/Seconds" }
+      }
+    },
+
+    "TranslationCandidate": {
+      "type": "object",
+      "required": ["candidate_id", "phrase_id", "language", "text", "generator", "status"],
+      "properties": {
+        "candidate_id": { "$ref": "#/$defs/Id" },
+        "phrase_id": { "type": "string" },
+        "language": { "type": "string" },
+        "text": { "type": "string" },
+        "generator": { "type": "string", "description": "baseline id (B0..B3) or model name" },
+        "round": { "type": "integer", "minimum": 0 },
+        "status": { "enum": ["proposed", "rejected_hard", "ranked", "selected", "escalated"] },
+        "rejection_reasons": { "type": "array", "items": { "type": "string" } },
+        "scores": {
+          "type": "object",
+          "properties": {
+            "semantic": { "type": ["number", "null"] },
+            "singability": { "type": ["number", "null"] },
+            "phonetic": { "type": ["number", "null"] },
+            "prosody": { "type": ["number", "null"] },
+            "naturalness": { "type": ["number", "null"] }
+          }
+        },
+        "provenance_id": { "type": "string" }
+      }
+    },
+
+    "PhoneticSequence": {
+      "type": "object",
+      "required": ["sequence_id", "candidate_id", "language", "phonemes"],
+      "properties": {
+        "sequence_id": { "$ref": "#/$defs/Id" },
+        "candidate_id": { "type": "string" },
+        "language": { "type": "string" },
+        "phonemes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["ipa"],
+            "properties": {
+              "ipa": { "type": "string" },
+              "syllable_index": { "type": "integer", "minimum": 0 },
+              "stress": { "enum": ["primary", "secondary", "none", null] },
+              "mapped_ipa": { "type": ["string", "null"], "description": "Nearest synthesizer-supported phoneme when different" }
+            }
+          }
+        },
+        "g2p_tool": { "type": "string" },
+        "provenance_id": { "type": "string" }
+      }
+    },
+
+    "AlignmentLink": {
+      "type": "object",
+      "required": ["phoneme_index", "note_ids", "role"],
+      "properties": {
+        "phoneme_index": { "type": "integer", "minimum": 0 },
+        "syllable_index": { "type": "integer", "minimum": 0 },
+        "note_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Empty for unvoiced consonants; several for melisma"
+        },
+        "role": { "enum": ["onset", "nucleus", "coda", "sustain"] },
+        "start_seconds": { "$ref": "#/$defs/Seconds" },
+        "end_seconds": { "$ref": "#/$defs/Seconds" },
+        "precedes_note_onset": { "type": "boolean", "description": "Consonant that begins before its vowel's note onset" },
+        "uncertain": { "type": "boolean" },
+        "confidence": { "$ref": "#/$defs/Confidence" }
+      }
+    },
+
+    "Alignment": {
+      "type": "object",
+      "required": ["alignment_id", "sequence_id", "links", "method"],
+      "properties": {
+        "alignment_id": { "$ref": "#/$defs/Id" },
+        "sequence_id": { "type": "string" },
+        "method": { "type": "string" },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/AlignmentLink" } },
+        "valid": { "type": ["boolean", "null"] },
+        "violations": { "type": "array", "items": { "type": "string" } },
+        "provenance_id": { "type": "string" }
+      }
+    },
+
+    "SynthesisRender": {
+      "type": "object",
+      "required": ["render_id", "alignment_id", "uri", "sha256", "synthesizer", "seed"],
+      "properties": {
+        "render_id": { "$ref": "#/$defs/Id" },
+        "alignment_id": { "type": "string" },
+        "uri": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "synthesizer": { "type": "string" },
+        "voice_ref": { "type": "string" },
+        "seed": { "type": "integer" },
+        "provenance_id": { "type": "string" }
+      }
+    },
+
+    "FailureMode": {
+      "enum": ["wrong_meaning", "unsingable", "mispronounced", "off_melody", "timing_drift", "artifact", "rights_violation", "other"]
+    },
+
+    "Evaluation": {
+      "type": "object",
+      "required": ["evaluation_id", "target_id", "kind", "metrics"],
+      "properties": {
+        "evaluation_id": { "$ref": "#/$defs/Id" },
+        "target_id": { "type": "string", "description": "candidate_id, alignment_id or render_id" },
+        "kind": { "enum": ["automatic", "human"] },
+        "rater_id": { "type": ["string", "null"] },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": { "type": "number" },
+          "description": "e.g. f0_cents_median, onset_f1, cer, mos_musicality, semantic_rating"
+        },
+        "failure_modes": { "type": "array", "items": { "$ref": "#/$defs/FailureMode" } },
+        "gate_decision": { "enum": ["pass", "fail", "escalate", null] },
+        "provenance_id": { "type": "string" }
+      }
+    },
+
+    "Provenance": {
+      "type": "object",
+      "required": ["provenance_id", "component", "version", "timestamp", "config_hash"],
+      "properties": {
+        "provenance_id": { "type": "string" },
+        "component": { "type": "string" },
+        "version": { "type": "string", "description": "Model version or commit hash recorded at runtime" },
+        "config_hash": { "type": "string" },
+        "seed": { "type": ["integer", "null"] },
+        "input_hashes": { "type": "array", "items": { "type": "string" } },
+        "dataset_refs": { "type": "array", "items": { "type": "string" } },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

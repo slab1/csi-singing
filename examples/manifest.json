@@ -1,0 +1,26 @@
+[
+  {
+    "id": "p001",
+    "lang": "es",
+    "durs": [0.4, 0.4, 0.4, 0.4, 0.4, 0.4],
+    "weights": [1.0, 0.25, 0.5, 0.25, 0.8, 0.25],
+    "required_concepts": [],
+    "source_negated": true,
+    "candidates": ["Nunca te dejaré", "Jamás te dejaré yo", "Te dejaré nunca más", "Yo nunca te abandonaré", "the love of my life"]
+  },
+  {
+    "id": "p002",
+    "lang": "es",
+    "durs": [0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.8],
+    "weights": [1.0, 0.25, 0.8, 0.25, 0.5, 0.25, 1.0],
+    "required_concepts": ["corazón"],
+    "candidates": ["Mi corazón es tuyo", "Es tuyo mi corazón", "Mi corazón te pertenece", "Te doy mi vida"]
+  },
+  {
+    "id": "p003_low_conf",
+    "lang": "es",
+    "durs": [0.5, 0.5, 0.5, 0.5, 0.5],
+    "source_conf": 0.3,
+    "candidates": ["Te quiero mucho"]
+  }
+]

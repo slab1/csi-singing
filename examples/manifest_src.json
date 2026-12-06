@@ -1,0 +1,6 @@
+[
+  {"id": "p001", "lang": "es", "src_lang": "en", "src": "I will never leave you",
+   "durs": [0.4,0.4,0.4,0.4,0.4,0.4], "weights": [1,0.25,0.5,0.25,0.8,0.25], "source_negated": true},
+  {"id": "p002", "lang": "es", "src_lang": "en", "src": "my heart is yours",
+   "durs": [0.4,0.4,0.4,0.4,0.4,0.4,0.8], "weights": [1,0.25,0.8,0.25,0.5,0.25,1], "required_concepts": ["corazón"]}
+]

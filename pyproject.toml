@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "csi-singing"
+version = "0.1.0"
+description = "CrossLingua Singing Intelligence: research tooling for melody-conditioned lyric translation (MLCE v1, STIR schema, evaluation harness)"
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "pandas"]
+
+[project.optional-dependencies]
+llm = ["anthropic"]                    # candidate generation and LLM scorers
+embed = ["sentence-transformers"]      # optional cross-lingual embedding similarity
+dev = ["pytest", "jsonschema"]
+langdetect = ["langdetect"]        # optional alternative language-ID adapter
+
+[project.scripts]
+csi-gen = "csi.cli.gen_candidates:main"
+csi-run = "csi.cli.run_manifest:main"
+csi-pairs = "csi.cli.make_pairs:main"
+csi-ratings = "csi.cli.import_ratings:main"
+csi-analyze = "csi.cli.analyze_h1:main"
+csi-langid = "csi.langid:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
