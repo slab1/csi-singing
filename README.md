@@ -2,7 +2,7 @@
 
 Research tooling for **CrossLingua Singing Intelligence (CSI)**: translating sung lyrics so they stay singable on the original melody. Contains the STIR schema, the MLCE v1 constraint engine, an evaluation harness, and the scripts for the Phase 2 H1 experiment.
 
-**Status:** research code. All 99 tests pass, but only on synthetic or stubbed inputs. No real audio, singing model, live LLM call or human ratings have been used yet. See "Known limits" below.
+**Status:** research code. All 106 tests pass, but only on synthetic or stubbed inputs. No real audio, singing model, live LLM call or human ratings have been used yet. See "Known limits" below.
 
 ## Layout
 
@@ -16,6 +16,7 @@ src/csi/
   audio.py, f0.py     WAV I/O and a numpy YIN F0 tracker (baseline; import RMVPE/CREPE output via load_f0)
   notes.py            F0 -> STIR note events (with vibrato) -> run_manifest phrases
   phase0.py           Phase 0 toolbox: f0, notes, and the G1/G2/G3 gate evaluators
+  sensitivity.py      how stable MLCE's selections are under lambda changes (offline, from csi-run output)
   mlce.py             hard filters, scorers, ranking, escalation
   llm_adapter.py      Claude API backend + on-disk response cache
   semantic.py         semantic and naturalness scorers
@@ -56,6 +57,7 @@ Without installing, `PYTHONPATH=src python -m csi.cli.run_manifest ...` also wor
 | --- | --- | --- |
 | 1. Generate | `csi-gen manifest_src.json --out with_candidates.json` | B0-B2 outputs + B3 candidate pool (`--dry-run` counts API calls first, about 20 per phrase) |
 | 2. Filter, score, rank | `csi-run with_candidates.json --out results.json --llm-scorers` | every candidate with status, reasons, scores (`--judge`, `--embedder`, `--weights` optional) |
+| 2b. Weight robustness | `csi-sensitivity results.json --weights weights.json` | share of phrases whose selected candidate changes under equal weights and each weight scaled by 0.5 and 1.5; lists fragile phrases |
 | 3. Rater sheets | `csi-pairs results.json --manifest manifest_src.json --raters 3` | blinded `rater_*.csv` + private `pairs_key.json` |
 | 4. Rate | raters fill the `preference` column (A, B or tie) | |
 | 5. Fit weights | `csi-ratings pairs/pairs_key.json pairs/rater_*.csv --out weights.json` | lambda weights; falls back to equal weights if the fit does not beat them on held-out pairs |

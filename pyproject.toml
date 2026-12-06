@@ -23,6 +23,7 @@ csi-ratings = "csi.cli.import_ratings:main"
 csi-analyze = "csi.cli.analyze_h1:main"
 csi-langid = "csi.langid:main"
 csi-phase0 = "csi.phase0:main"
+csi-sensitivity = "csi.sensitivity:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
