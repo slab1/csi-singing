@@ -15,6 +15,7 @@ embed = ["sentence-transformers"]      # optional cross-lingual embedding simila
 dev = ["pytest", "jsonschema", "httpx"]
 langdetect = ["langdetect"]        # optional alternative language-ID adapter
 server = ["fastapi", "uvicorn", "python-multipart"]  # optional web backend (src/csi/backend)
+stats = ["statsmodels"]            # optional mixed-effects sensitivity analysis (csi-analyze --mixed)
 
 [project.scripts]
 csi-gen = "csi.cli.gen_candidates:main"

@@ -8,8 +8,8 @@ Optional songs CSV for slices: song_id, tempo_bin, density_bin, melisma_heavy
 Primary endpoint: per-song mean 'singability' (mean over clips and raters), paired B3 vs each baseline,
 paired t-test, Holm-corrected across the 3 comparisons. Songs lacking any of the 4 systems are dropped
 (count reported). Secondary endpoints and slices are exploratory: Holm applies within an endpoint only.
-Sensitivity: Wilcoxon, and a two-way (song x rater) cluster bootstrap CI. A mixed-effects model is NOT
-run here (statsmodels is not installed in the build environment); run one before publication.
+Sensitivity: Wilcoxon, and a two-way (song x rater) cluster bootstrap CI. A crossed song+rater mixed model runs
+only with --mixed (optional statsmodels; see csi.mixed).
 
 Usage:
   csi-analyze ratings.csv --out report_dir [--songs songs.csv] [--config prereg_config.json]
@@ -170,7 +170,15 @@ def render_md(report):
             ci = s.get("ci95", [float("nan")] * 2)
             L.append(f"| {k} | {s['n']} | {s.get('mean_diff', float('nan')):+.2f} | [{ci[0]:+.2f}, {ci[1]:+.2f}] | "
                      f"{'underpowered' if s['underpowered'] else ''} |")
-    L += ["", "## Not done here", "- Mixed-effects model (song and rater random effects): run before publication.",
+    if report.get("mixed"):
+        M = report["mixed"]
+        L += ["", f"## Mixed-effects sensitivity ({M['dimension']}; crossed song and rater intercepts)", "",
+              "| comparison | mean diff | 95% CI (Wald) | p | p (Holm) |", "|---|---|---|---|---|"]
+        for b, c in M["comparisons"].items():
+            L.append(f"| {cfg['target']} - {b} | {c['mean_diff']:+.3f} | [{c['ci95'][0]:+.2f}, {c['ci95'][1]:+.2f}] | {c['p']:.3g} | {c['p_holm']:.3g} |")
+        L.append("Variance components: " + ", ".join(f"{k} {v:.3f}" for k, v in M["variance_components"].items())
+                 + ("  **singular fit: treat CIs with caution**" if M["singular"] else "") + ("" if M["converged"] else "  **did not converge**"))
+    L += ["", "## Not done here", *([] if report.get("mixed") else ["- Mixed-effects model: rerun with --mixed (needs statsmodels)."]),
           "- Lambda-sensitivity (re-ranking with equal / +-50% weights): needs re-generation, see plan section 3."]
     return "\n".join(L)
 
@@ -179,6 +187,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("ratings"); ap.add_argument("--out", required=True)
     ap.add_argument("--songs"); ap.add_argument("--config")
+    ap.add_argument("--mixed", action="store_true", help="also fit a crossed song+rater mixed model (needs statsmodels)")
     a = ap.parse_args(argv)
     cfg = {**DEFAULT_CONFIG, **(json.load(open(a.config)) if a.config else {})}
     df = pd.read_csv(a.ratings)
@@ -193,6 +202,12 @@ def main(argv=None):
     secondary = {d: analyse_dim(df, d, cfg, boot=False) for d in cfg["secondary_dimensions"] if (df.dimension == d).any()}
     rep = {"config": cfg, "config_sha256": hashlib.sha256(json.dumps(cfg, sort_keys=True).encode()).hexdigest(),
            "primary": primary, "secondary": secondary, "verdict": verdict(primary, cfg)}
+    if a.mixed:
+        from csi import mixed
+        try:
+            rep["mixed"] = mixed.fit_mixed(df, cfg["primary_dimension"], cfg["target"], cfg["baselines"], cfg["alpha"])
+        except ImportError as e:
+            print(f"error: {e}", file=sys.stderr); return 1
     if a.songs:
         rep["slices"] = slices(df, pd.read_csv(a.songs), cfg)
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
