@@ -31,6 +31,22 @@ def load_callable(spec):
     return getattr(m, fn)
 
 
+def render_intelligibility(wav_path, text, lang=None, transcribe=None):
+    """ASR error rates of a rendered clip against the text it should sing.
+
+    Returns {"cer", "wer", "asr_method", "heard"} or None when no ASR backend is installed/configured
+    (callers must treat None as "not measured", never as a pass). `transcribe` is injectable for tests and
+    defaults to csi.transcription.transcribe_and_align."""
+    if transcribe is None:
+        from .transcription import transcribe_and_align as transcribe
+    tr, _segs, method = transcribe(Path(wav_path), language=lang)
+    if tr is None or method == "none":
+        return None
+    heard = tr.get("text", "")
+    from .metrics import wer
+    return {"cer": float(cer(text, heard)), "wer": float(wer(text, heard)), "asr_method": method, "heard": heard}
+
+
 def contour(notes, times):
     f = np.zeros(len(times))
     for n in notes:

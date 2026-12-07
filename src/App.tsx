@@ -3,7 +3,7 @@ import { RefreshCw, Download, Play, Music, Sparkles, CheckCircle2, AlertTriangle
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'studio' | 'workbench'>('studio');
-  const [healthStatus, setHealthStatus] = useState<{ online: boolean; text: string }>({ online: false, text: 'Checking API…' });
+  const [healthStatus, setHealthStatus] = useState<{ online: boolean; text: string; demo?: boolean; caps?: string }>({ online: false, text: 'Checking API…' });
   const [jobs, setJobs] = useState<any[]>([]);
   const [currentJobId, setCurrentJobId] = useState<string | null>(null);
   const [currentStirDoc, setCurrentStirDoc] = useState<any | null>(null);
@@ -57,10 +57,16 @@ export default function App() {
       const res = await fetch('/health');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      setHealthStatus({
-        online: true,
-        text: data.celery_enabled ? 'API Online · Celery Worker' : 'API Online · Local Worker'
-      });
+      if (data.mode === 'demo') {
+        setHealthStatus({ online: true, demo: true, text: 'Demo data · Python pipeline not running' });
+      } else {
+        const c = data.capabilities || {};
+        setHealthStatus({
+          online: true,
+          text: data.celery_enabled ? 'Live pipeline · Celery worker' : 'Live pipeline · Local worker',
+          caps: c.synthesizer ? `ASR: ${c.asr} · Synth: ${c.synthesizer} · Separation: ${c.separation}` : undefined
+        });
+      }
     } catch {
       setHealthStatus({ online: false, text: 'API Offline' });
     }
@@ -369,9 +375,11 @@ export default function App() {
           </button>
         </nav>
         <div className="status-cluster">
-          <span className={`pill ${healthStatus.online ? 'pill-pass' : 'pill-fail'}`}>
+          <span className={`pill ${!healthStatus.online ? 'pill-fail' : healthStatus.demo ? 'pill-warn' : 'pill-pass'}`}
+                title={healthStatus.demo ? 'Start the real backend with: csi-serve. Results shown are canned demo data.' : healthStatus.caps}>
             {healthStatus.text}
           </span>
+          {healthStatus.caps && <span className="pill pill-muted">{healthStatus.caps}</span>}
         </div>
       </header>
 
@@ -596,6 +604,12 @@ export default function App() {
                         </button>
                       </div>
                     </div>
+                    {(currentStirDoc.translation_candidates || []).length === 0 && (
+                      <div className="pill pill-warn" style={{ display: 'block', margin: '0 0 12px', whiteSpace: 'normal' }}>
+                        No translation candidates were produced, so nothing was ranked or synthesized. Give the job source lyrics
+                        or custom candidates (Pipeline &amp; Synthesis Options), or set ANTHROPIC_API_KEY on the server so it can generate them.
+                      </div>
+                    )}
                     <div className="stats-grid">
                       <div className="stat-card">
                         <div className="stat-label">Notes</div>
@@ -668,6 +682,9 @@ export default function App() {
                                 {m.f0_cents_median !== undefined && <span className="metric-chip">Median: {m.f0_cents_median}c</span>}
                                 {m.rpa !== undefined && <span className="metric-chip">RPA: {(m.rpa * 100).toFixed(1)}%</span>}
                                 {m.octave_error_rate !== undefined && <span className="metric-chip">OctErr: {(m.octave_error_rate * 100).toFixed(1)}%</span>}
+                                {m.cer !== undefined && <span className="metric-chip" title={ev.asr_heard ? `ASR heard: ${ev.asr_heard}` : undefined}>CER: {(m.cer * 100).toFixed(1)}%</span>}
+                                {m.wer !== undefined && <span className="metric-chip">WER: {(m.wer * 100).toFixed(1)}%</span>}
+                                {m.cer === undefined && <span className="metric-chip" title="No ASR backend installed on the server">Intelligibility: not measured</span>}
                               </div>
                             )}
                           </div>
