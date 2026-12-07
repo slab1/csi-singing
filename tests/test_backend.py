@@ -140,3 +140,28 @@ def test_api_job_lifecycle(tmp_path, monkeypatch):
     assert client.get(f"/api/v1/jobs/{job_id}/audio/missing99").status_code == 404
 
 
+
+
+def test_job_survives_asr_failure(tmp_path, monkeypatch):
+    pytest.importorskip("multipart")
+    monkeypatch.setattr(backend_app, "UPLOAD_DIR", tmp_path)
+    x, _, _ = synth([(0.2, 0.7, 60), (0.7, 1.2, 64), (1.2, 1.7, 67)])
+    wav = tmp_path / "t.wav"; write_wav(str(wav), x, 16000)
+    import csi.transcription as tr
+
+    def boom(*a, **k):
+        raise RuntimeError("model download blocked")
+    monkeypatch.setattr(tr, "transcribe_and_align", boom)
+    client = TestClient(backend_app.app)
+    with open(wav, "rb") as f:
+        r = client.post("/api/v1/jobs", files={"file": ("t.wav", f, "audio/wav")},
+                        data={"song_id": "asrfail", "rights_status": "owned", "licensor": "Me",
+                              "candidates_json": json.dumps({"*": ["Te amo"]})})
+    jid = r.json()["job_id"]
+    for _ in range(100):
+        if client.get(f"/api/v1/jobs/{jid}").json()["status"] in ("completed", "failed"):
+            break
+        time.sleep(0.05)
+    assert client.get(f"/api/v1/jobs/{jid}").json()["status"] == "completed"
+    doc = client.get(f"/api/v1/jobs/{jid}/result").json()
+    assert len(doc["notes"]) == 3 and "+none+" in doc["provenance"][0]["component"]

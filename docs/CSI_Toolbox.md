@@ -78,7 +78,7 @@ csi-g1 items.json --synth S1=mod:fn --asr mod:fn --out-dir wavs --out clips.csv 
 csi-phase0 g1 clips.csv --ratings ratings.csv --out g1.json  # clips.csv: arm,clip_id,cer[,intelligibility,f0_cents]; arm REF = real recordings
 ```
 
-`csi-g1` takes `synth(text, notes, out_wav)` and `asr(wav) -> str` callables (`module:function` or `file.py:function`). A failed render is recorded as an error row. Tested with fakes only.
+`csi-g1` takes `synth(text, notes, out_wav)` and `asr(wav) -> str` callables (`module:function` or `file.py:function`). `--asr csi.g1:faster_whisper_asr` is a ready-made ASR (`pip install -e ".[asr]"`; set `CSI_WHISPER_MODEL` to a size name or a local model directory, `CSI_ASR_LANG=es`). A failed render is recorded as an error row. Tested with fakes only.
 
 `notes` writes STIR-schema note events, a provenance record, and `manifest_items` ready for `csi-gen` / `csi-run` (add `src`, `src_lang`, `candidates`). The gate commands print pass/fail per criterion using the proposed thresholds in `docs/CSI_Phase0_Protocol.md`; freeze them in the pre-registration and pass that file with `--thresholds`. A criterion without data is reported `missing` and the gate `incomplete`, never `pass`.
 

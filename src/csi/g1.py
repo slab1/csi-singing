@@ -31,6 +31,29 @@ def load_callable(spec):
     return getattr(m, fn)
 
 
+_WHISPER = {}
+
+
+def faster_whisper_asr(wav_path):
+    """Ready-made `--asr csi.g1:faster_whisper_asr` callable (needs `pip install faster-whisper`).
+
+    Config via env: CSI_WHISPER_MODEL (size name or local model directory; default "base"; sizes are downloaded
+    from Hugging Face, so offline machines must point this at a local directory), CSI_ASR_LANG (e.g. "es"; default
+    auto-detect), CSI_DEVICE (default "cpu"). Singing is harder for ASR than speech: treat CER as a relative
+    comparison across arms, always including the REF arm (real recordings), never as an absolute score."""
+    import os
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError as e:
+        raise ImportError("faster-whisper is not installed: pip install faster-whisper") from e
+    name, dev = os.environ.get("CSI_WHISPER_MODEL", "base"), os.environ.get("CSI_DEVICE", "cpu")
+    key = (name, dev)
+    if key not in _WHISPER:
+        _WHISPER[key] = WhisperModel(name, device=dev, compute_type="float16" if dev.startswith("cuda") else "int8")
+    segs, _info = _WHISPER[key].transcribe(str(wav_path), language=os.environ.get("CSI_ASR_LANG") or None, beam_size=5)
+    return " ".join(s.text.strip() for s in segs).strip()
+
+
 def contour(notes, times):
     f = np.zeros(len(times))
     for n in notes:

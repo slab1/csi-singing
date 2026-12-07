@@ -109,9 +109,14 @@ def run_pipeline(
     manifest_list = manifest_items(ns, tempo_bpm=tempo_bpm, lang=target_language)
     _prog(0.4)
 
-    transcript, word_segments, asr_method = transcribe_and_align(
-        stems_info["lead_vocal"], language=source_language
-    )
+    try:
+        transcript, word_segments, asr_method = transcribe_and_align(
+            stems_info["lead_vocal"], language=source_language
+        )
+    except Exception as exc:  # an ASR that is installed but cannot load/run must not fail the whole job
+        import logging
+        logging.getLogger("csi.pipeline").warning("ASR failed, continuing without transcript: %s: %s", type(exc).__name__, exc)
+        transcript, word_segments, asr_method = None, [], "none"
     if word_segments:
         align_phrases_with_words(manifest_list, word_segments, src_lang=source_language)
     _prog(0.5)

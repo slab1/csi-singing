@@ -14,6 +14,7 @@ llm = ["anthropic"]                    # candidate generation and LLM scorers
 embed = ["sentence-transformers"]      # optional cross-lingual embedding similarity
 dev = ["pytest", "jsonschema", "httpx"]
 langdetect = ["langdetect"]        # optional alternative language-ID adapter
+asr = ["faster-whisper"]           # optional ASR for csi-g1 (csi.g1:faster_whisper_asr) and the pipeline
 server = ["fastapi", "uvicorn", "python-multipart"]  # optional web backend (src/csi/backend)
 stats = ["statsmodels"]            # optional mixed-effects sensitivity analysis (csi-analyze --mixed)
 
