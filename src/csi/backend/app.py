@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 from typing import Optional
 
@@ -19,8 +20,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from csi.backend.pipeline import run_pipeline
+from csi.backend import clips as clip_library
 
 app = FastAPI(title="CSI Production API", version="0.1.0")
+app.include_router(clip_library.router)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 if STATIC_DIR.is_dir():
@@ -164,7 +167,8 @@ def main(argv=None):
 @app.post("/api/v1/jobs", response_model=JobStatus)
 async def submit_job(
     background_tasks: BackgroundTasks,
-    file: UploadFile = File(...),
+    file: Optional[UploadFile] = File(None),
+    clip_id: Optional[str] = Form(None),
     song_id: str = Form("song1"),
     source_language: str = Form("en"),
     target_language: str = Form("es"),
@@ -200,7 +204,7 @@ async def submit_job(
             detail=f"permitted_uses must be a list of {_VALID_PERMITTED_USES}",
         )
 
-    if require_rights_attestation:
+    if require_rights_attestation and not clip_id:
         if rights_status == "unverified":
             raise HTTPException(
                 status_code=422,
@@ -230,9 +234,24 @@ async def submit_job(
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     job_id = hashlib.sha256(os.urandom(32)).hexdigest()[:12]
-    safe_name = Path(file.filename or "audio.wav").name
-    file_path = UPLOAD_DIR / f"{job_id}_{safe_name}"
-    file_path.write_bytes(await file.read())
+    if clip_id:
+        # Run on a library clip: its stored rights, language and lyrics apply.
+        clip = clip_library.get_clip(clip_id)
+        file_path = UPLOAD_DIR / f"{job_id}_{clip['id']}.wav"
+        shutil.copyfile(clip_library.clip_wav_path(clip), file_path)
+        source_language = clip["language"]
+        rights = {"status": clip["rights"]["status"], "licensor": clip["rights"]["licensor"],
+                  "permitted_uses": permitted_uses}
+        if clip["rights"].get("license_ref"):
+            rights["license_ref"] = clip["rights"]["license_ref"]
+        if source_lyrics is None and clip.get("lyrics"):
+            source_lyrics = clip["lyrics"]
+    elif file is not None:
+        safe_name = Path(file.filename or "audio.wav").name
+        file_path = UPLOAD_DIR / f"{job_id}_{safe_name}"
+        file_path.write_bytes(await file.read())
+    else:
+        raise HTTPException(status_code=422, detail="Provide an audio file or a clip_id")
 
     payload = {
         "song_id": song_id,

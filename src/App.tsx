@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { RefreshCw, Download, Play, Music, Sparkles, CheckCircle2, AlertTriangle, ShieldCheck } from 'lucide-react';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'studio' | 'workbench'>('studio');
+  const [activeTab, setActiveTab] = useState<'studio' | 'workbench' | 'clips'>('studio');
   const [healthStatus, setHealthStatus] = useState<{ online: boolean; text: string; demo?: boolean; caps?: string }>({ online: false, text: 'Checking API…' });
   const [jobs, setJobs] = useState<any[]>([]);
   const [currentJobId, setCurrentJobId] = useState<string | null>(null);
@@ -103,13 +103,78 @@ export default function App() {
     return "pill-muted";
   }
 
+  // ---- Clip library ----
+  type Clip = { id: string; title: string; language: string; lyrics: string[]; duration_s: number;
+    rights: { status: string; licensor: string; license_ref?: string | null }; source_url?: string | null };
+  const [clips, setClips] = useState<Clip[]>([]);
+  const [clipsMsg, setClipsMsg] = useState<{ msg: string; error?: boolean } | null>(null);
+  const [selectedClipId, setSelectedClipId] = useState('');
+  const [clipMode, setClipMode] = useState<'url' | 'upload'>('url');
+  const [clipBusy, setClipBusy] = useState(false);
+  const [cf, setCf] = useState({ url: '', title: '', language: 'es', lyrics: '', rights_status: 'public_domain', licensor: '', license_ref: '' });
+  const clipFileRef = useRef<HTMLInputElement>(null);
+  const selectedClip = clips.find(c => c.id === selectedClipId) || null;
+
+  async function loadClips() {
+    try {
+      const res = await fetch('/api/v1/clips');
+      const body = await res.json();
+      if (!res.ok) { setClipsMsg({ msg: body.detail || `HTTP ${res.status}`, error: true }); return; }
+      setClips(body);
+    } catch (e: any) { setClipsMsg({ msg: `Could not load clips: ${e.message}`, error: true }); }
+  }
+  useEffect(() => { loadClips(); }, []);
+
+  async function addClip(e: React.FormEvent) {
+    e.preventDefault();
+    setClipsMsg(null);
+    setClipBusy(true);
+    try {
+      let res: Response;
+      if (clipMode === 'url') {
+        res = await fetch('/api/v1/clips/from-url', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...cf, license_ref: cf.license_ref || null }) });
+      } else {
+        const file = clipFileRef.current?.files?.[0];
+        if (!file) { setClipsMsg({ msg: 'Choose an audio file.', error: true }); return; }
+        const fd = new FormData();
+        fd.append('file', file);
+        (['title', 'language', 'lyrics', 'rights_status', 'licensor'] as const).forEach(k => fd.append(k, cf[k]));
+        if (cf.license_ref) fd.append('license_ref', cf.license_ref);
+        res = await fetch('/api/v1/clips', { method: 'POST', body: fd });
+      }
+      const body = await res.json();
+      if (!res.ok) { setClipsMsg({ msg: body.detail || `Rejected (HTTP ${res.status})`, error: true }); return; }
+      setClipsMsg({ msg: `Added "${body.title}" (${body.duration_s}s).` });
+      setCf({ ...cf, url: '', title: '', lyrics: '' });
+      if (clipFileRef.current) clipFileRef.current.value = '';
+      loadClips();
+    } catch (err: any) {
+      setClipsMsg({ msg: `Request failed: ${err.message}`, error: true });
+    } finally { setClipBusy(false); }
+  }
+
+  async function removeClip(id: string) {
+    if (!window.confirm('Delete this clip from the library?')) return;
+    await fetch(`/api/v1/clips/${id}`, { method: 'DELETE' });
+    if (selectedClipId === id) setSelectedClipId('');
+    loadClips();
+  }
+
+  function useClip(c: Clip) {
+    setSelectedClipId(c.id);
+    setSourceLang(c.language);
+    setSongId(c.title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'clip');
+    setActiveTab('studio');
+  }
+
   async function handleJobSubmit(e: React.FormEvent) {
     e.preventDefault();
     setJobFeedback(null);
 
     const file = fileInputRef.current?.files?.[0];
-    if (!file) {
-      setJobFeedback({ msg: 'Select an audio file first.', error: true });
+    if (!file && !selectedClip) {
+      setJobFeedback({ msg: 'Select an audio file or a library clip first.', error: true });
       return;
     }
     if (!permittedUses.length) {
@@ -118,7 +183,8 @@ export default function App() {
     }
 
     const fd = new FormData();
-    fd.append('file', file);
+    if (selectedClip) fd.append('clip_id', selectedClip.id);
+    else if (file) fd.append('file', file);
     fd.append('song_id', songId.trim() || 'song1');
     fd.append('source_language', sourceLang);
     fd.append('target_language', targetLang);
@@ -373,6 +439,13 @@ export default function App() {
           >
             MLCE Lyric Workbench
           </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === 'clips' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('clips'); loadClips(); }}
+          >
+            Clip Library
+          </button>
         </nav>
         <div className="status-cluster">
           <span className={`pill ${!healthStatus.online ? 'pill-fail' : healthStatus.demo ? 'pill-warn' : 'pill-pass'}`}
@@ -397,7 +470,14 @@ export default function App() {
                 <form onSubmit={handleJobSubmit} className="form-stack">
                   <div className="field">
                     <label>Vocal or Song Mix Audio (.wav, .mp3, .flac)</label>
-                    <input ref={fileInputRef} type="file" accept="audio/*" required />
+                    {selectedClip ? (
+                      <div className="pill pill-pass" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, whiteSpace: 'normal' }}>
+                        <span>Library clip: <strong>{selectedClip.title}</strong> ({selectedClip.duration_s}s, {selectedClip.rights.status}); its rights and lyrics apply</span>
+                        <button type="button" className="btn-secondary" onClick={() => setSelectedClipId('')}>Use a file instead</button>
+                      </div>
+                    ) : (
+                      <input ref={fileInputRef} type="file" accept="audio/*" required />
+                    )}
                   </div>
 
                   <div className="row-2">
@@ -740,6 +820,67 @@ export default function App() {
         </section>
 
         {/* TAB 2: MLCE WORKBENCH */}
+        <section id="tab-clips" className={`tab-panel ${activeTab === 'clips' ? 'active' : ''}`} hidden={activeTab !== 'clips'}>
+          <div className="studio-grid">
+            <aside className="sidebar-col">
+              <div className="card">
+                <div className="card-header"><h2>Add a test clip</h2><span className="badge">{clipMode === 'url' ? 'From URL' : 'Upload'}</span></div>
+                <form onSubmit={addClip} className="form-stack">
+                  <div className="row-2">
+                    <button type="button" className={`tab-btn ${clipMode === 'url' ? 'active' : ''}`} onClick={() => setClipMode('url')}>From URL</button>
+                    <button type="button" className={`tab-btn ${clipMode === 'upload' ? 'active' : ''}`} onClick={() => setClipMode('upload')}>Upload file</button>
+                  </div>
+                  {clipMode === 'url' ? (
+                    <div className="field" key="clip-url"><label>Audio URL (http/https; the server downloads it)</label>
+                      <input type="url" required value={cf.url} onChange={e => setCf({ ...cf, url: e.target.value })} placeholder="https://…/song.ogg" /></div>
+                  ) : (
+                    <div className="field" key="clip-file"><label>Audio file</label><input ref={clipFileRef} type="file" accept="audio/*" required /></div>
+                  )}
+                  <div className="field"><label>Title</label>
+                    <input type="text" required value={cf.title} onChange={e => setCf({ ...cf, title: e.target.value })} /></div>
+                  <div className="row-2">
+                    <div className="field"><label>Sung language</label>
+                      <select value={cf.language} onChange={e => setCf({ ...cf, language: e.target.value })}>
+                        <option value="es">Spanish</option><option value="en">English</option></select></div>
+                    <div className="field"><label>Rights</label>
+                      <select value={cf.rights_status} onChange={e => setCf({ ...cf, rights_status: e.target.value })}>
+                        <option value="public_domain">Public domain</option><option value="owned">I own it</option><option value="licensed">Licensed</option></select></div>
+                  </div>
+                  <div className="field"><label>Rights holder {cf.rights_status === 'licensed' ? '(required)' : '(optional)'}</label>
+                    <input type="text" value={cf.licensor} onChange={e => setCf({ ...cf, licensor: e.target.value })} /></div>
+                  <div className="field"><label>License / source reference (e.g. page URL, CC licence)</label>
+                    <input type="text" value={cf.license_ref} onChange={e => setCf({ ...cf, license_ref: e.target.value })} /></div>
+                  <div className="field"><label>Lyrics as sung (one phrase per line)</label>
+                    <textarea rows={5} value={cf.lyrics} onChange={e => setCf({ ...cf, lyrics: e.target.value })} /></div>
+                  <button type="submit" className="btn-primary" disabled={clipBusy}>{clipBusy ? 'Adding…' : 'Add to library'}</button>
+                  {clipsMsg && <div className={`pill ${clipsMsg.error ? 'pill-fail' : 'pill-pass'}`} style={{ whiteSpace: 'normal' }}>{clipsMsg.msg}</div>}
+                </form>
+              </div>
+            </aside>
+            <div className="main-col">
+              <div className="card">
+                <div className="card-header"><h2>Clip library</h2><span className="badge">{clips.length} clip{clips.length === 1 ? '' : 's'}</span></div>
+                {clips.length === 0 && <p className="muted">No clips yet. Add a real singing recording with its lyrics and rights, then run it through the pipeline. For the Phase 0 baseline, a clean solo vocal works best.</p>}
+                {clips.map(c => (
+                  <div key={c.id} className="card" style={{ marginBottom: 12 }}>
+                    <div className="card-header">
+                      <h3 style={{ margin: 0 }}>{c.title}</h3>
+                      <span className="badge">{c.language.toUpperCase()} · {c.duration_s}s · {c.rights.status}</span>
+                    </div>
+                    <audio controls preload="none" src={`/api/v1/clips/${c.id}/audio`} style={{ width: '100%' }} />
+                    {c.lyrics.length > 0 && <pre style={{ whiteSpace: 'pre-wrap', margin: '8px 0' }}>{c.lyrics.join('\n')}</pre>}
+                    {c.source_url && <div className="muted" style={{ wordBreak: 'break-all' }}>Source: {c.source_url}</div>}
+                    <div className="row-2" style={{ marginTop: 8 }}>
+                      <button type="button" className="btn-primary" onClick={() => useClip(c)}>Run pipeline on this clip</button>
+                      <button type="button" className="btn-secondary" onClick={() => removeClip(c.id)}>Delete</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section id="tab-workbench" className={`tab-panel ${activeTab === 'workbench' ? 'active' : ''}`} hidden={activeTab !== 'workbench'}>
           <div className="workbench-grid">
             <div className="card">
