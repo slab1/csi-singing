@@ -48,6 +48,19 @@ jobs:
           csi-run examples/manifest.json --out "$RUNNER_TEMP/results.json" --csv "$RUNNER_TEMP/results.csv"
           csi-gen examples/manifest_src.json --out "$RUNNER_TEMP/x.json" --dry-run
 
+  frontend:
+    name: frontend (tsc + vite build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx vite build
+
   build:
     name: build package
     needs: test
