@@ -55,3 +55,30 @@ def test_cli_errors(tmp_path, capsys):
     items = tmp_path / "i.json"; items.write_text("[]")
     assert g1.main([str(items), "--asr", "x:y", "--out-dir", str(tmp_path), "--out", str(tmp_path / "o.csv")]) == 1
     assert g1.main([str(items), "--synth", "REF=a:b", "--asr", "x:y", "--out-dir", str(tmp_path), "--out", "o"]) == 1
+
+
+def test_faster_whisper_asr_uses_env_and_caches(monkeypatch, tmp_path):
+    import sys, types
+    calls = []
+
+    class Seg:
+        def __init__(self, t): self.text = t
+
+    class FakeModel:
+        def __init__(self, name, device, compute_type): calls.append((name, device, compute_type))
+        def transcribe(self, path, language=None, beam_size=5): return [Seg(" la"), Seg("luna ")], None
+
+    mod = types.ModuleType("faster_whisper"); mod.WhisperModel = FakeModel
+    monkeypatch.setitem(sys.modules, "faster_whisper", mod)
+    monkeypatch.setattr(g1, "_WHISPER", {})
+    monkeypatch.setenv("CSI_WHISPER_MODEL", "/models/small"); monkeypatch.setenv("CSI_ASR_LANG", "es")
+    assert g1.faster_whisper_asr("x.wav") == "la luna"
+    g1.faster_whisper_asr("y.wav")
+    assert calls == [("/models/small", "cpu", "int8")]  # model loaded once
+
+
+def test_faster_whisper_asr_missing_package_message(monkeypatch):
+    import sys, pytest
+    monkeypatch.setitem(sys.modules, "faster_whisper", None)
+    with pytest.raises(ImportError, match="pip install faster-whisper"):
+        g1.faster_whisper_asr("x.wav")

@@ -6,3 +6,5 @@ llm_cache/
 pairs/
 out/
 *.local.json
+node_modules/
+dist/
