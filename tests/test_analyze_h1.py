@@ -74,3 +74,25 @@ def test_validation(tmp_path, capsys):
     p = tmp_path / "r.csv"; df.to_csv(p, index=False)
     assert an.main([str(p), "--out", str(tmp_path / "o")]) == 1
     assert "1..5" in capsys.readouterr().err
+
+
+def test_mixed_flag_without_statsmodels_errors_cleanly(tmp_path, monkeypatch, capsys):
+    from csi import mixed
+    monkeypatch.setattr(mixed, "available", lambda: False)
+    df = synth(n_songs=10, effects={"B0": 0.0, "B1": 0.1, "B2": 0.2, "B3": 0.5})
+    p = tmp_path / "r.csv"; df.to_csv(p, index=False)
+    assert an.main([str(p), "--out", str(tmp_path / "o"), "--mixed"]) == 1
+    assert "statsmodels" in capsys.readouterr().err
+
+
+def test_mixed_model_agrees_with_paired(tmp_path):
+    import pytest
+    pytest.importorskip("statsmodels")
+    df = synth(n_songs=45, effects={"B0": 0.0, "B1": 0.1, "B2": 0.2, "B3": 0.6})
+    p = tmp_path / "r.csv"; df.to_csv(p, index=False)
+    assert an.main([str(p), "--out", str(tmp_path / "o"), "--mixed"]) == 0
+    rep = json.load(open(tmp_path / "o" / "results.json"))
+    m = rep["mixed"]["comparisons"]["B0"]
+    t = rep["primary"]["comparisons"]["B0"]
+    assert abs(m["mean_diff"] - t["mean_diff"]) < 0.15 and m["p_holm"] < 0.05
+    assert "Mixed-effects sensitivity" in (tmp_path / "o" / "report.md").read_text()
