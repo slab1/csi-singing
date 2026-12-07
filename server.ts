@@ -3,11 +3,52 @@ import cors from 'cors';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import { Readable } from 'stream';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 
 const app = express();
 const port = parseInt(process.env.PORT || '3000', 10);
+
+// --- Gateway: forward /api and /health to the real Python pipeline (csi-serve) when it is running.
+// If it is not, the built-in demo handlers below answer with CANNED data and /health says mode:'demo'.
+const BACKEND = (process.env.CSI_BACKEND_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
+let backendUp = false;
+async function probeBackend() {
+  try {
+    const r = await fetch(`${BACKEND}/health`, { signal: AbortSignal.timeout(1500) });
+    backendUp = r.ok && (await r.json()).mode === 'live';
+  } catch {
+    backendUp = false;
+  }
+}
+setInterval(probeBackend, 5000).unref();
+
+app.use(['/api', '/health'], async (req, res, next) => {
+  if (!backendUp) return next();
+  try {
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (v === undefined || ['host', 'connection', 'accept-encoding'].includes(k)) continue;
+      headers[k] = Array.isArray(v) ? v.join(', ') : v;
+    }
+    const init: any = { method: req.method, headers };
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      init.body = Readable.toWeb(req);
+      init.duplex = 'half';
+    }
+    const r = await fetch(`${BACKEND}${req.originalUrl}`, init);
+    res.status(r.status);
+    r.headers.forEach((v, k) => {
+      if (!['transfer-encoding', 'connection', 'content-encoding', 'content-length'].includes(k)) res.setHeader(k, v);
+    });
+    if (r.body) Readable.fromWeb(r.body as any).pipe(res);
+    else res.end();
+  } catch (e: any) {
+    backendUp = false;
+    if (!res.headersSent) res.status(502).json({ detail: `Python backend unreachable at ${BACKEND}: ${e?.message || e}` });
+  }
+});
 
 app.use(cors());
 app.use(express.json());
@@ -67,7 +108,7 @@ function generateWavBuffer(durationSec = 2, freq = 440, sampleRate = 16000): Buf
 }
 
 app.get('/health', (req, res) => {
-  res.json({ status: 'ok', celery_enabled: false, version: '0.1.0' });
+  res.json({ status: 'ok', mode: 'demo', celery_enabled: false, version: '0.1.0' });
 });
 
 app.get('/api/v1/jobs', (req, res) => {
@@ -318,6 +359,8 @@ app.post('/api/v1/mlce/rank', (req, res) => {
 });
 
 async function start() {
+  await probeBackend();
+  console.log(backendUp ? `Proxying /api to Python pipeline at ${BACKEND}` : `Python pipeline not found at ${BACKEND}: serving DEMO data (run csi-serve)`);
   const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
   const hasDist = fs.existsSync(path.join(dist, 'index.html'));
 

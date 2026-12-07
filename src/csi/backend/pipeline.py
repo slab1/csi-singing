@@ -316,6 +316,19 @@ def run_pipeline(
                     tracker=f0_tracker,
                 )
 
+            # G1-style intelligibility: ASR on the dry render vs the sung text. Reported, not gated
+            # (the CER threshold is relative to real recordings, see Phase 0 protocol); absent if no ASR.
+            try:
+                from csi.g1 import render_intelligibility
+                intel = render_intelligibility(raw_wav, cand["text"], cand["language"])
+            except Exception as exc:  # ASR failure must not fail the job
+                intel = None
+                eval_rec.setdefault("notes", f"intelligibility not measured: {type(exc).__name__}")
+            if intel:
+                eval_rec["metrics"]["cer"] = round(intel["cer"], 4)
+                eval_rec["metrics"]["wer"] = round(intel["wer"], 4)
+                eval_rec["asr_heard"] = intel["heard"]
+
             mix_wav = work_dir / f"{song_id}_{ren_id}_mix.wav"
             mix_vocals_and_instrumental(raw_wav, stems_info.get("instrumental"), mix_wav, sr=int(sr))
             stored_uri = storage.put_file(mix_wav, f"renders/{mix_wav.name}")
