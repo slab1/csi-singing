@@ -1,9 +1,12 @@
 import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { createServer as createViteServer } from 'vite';
 
 const app = express();
-const port = parseInt(process.env.PORT || '3001', 10);
+const port = parseInt(process.env.PORT || '3000', 10);
 
 app.use(cors());
 app.use(express.json());
@@ -313,6 +316,19 @@ app.post('/api/v1/mlce/rank', (req, res) => {
   res.json(response);
 });
 
-app.listen(port, '0.0.0.0', () => {
-  console.log(`CSI Studio backend running on http://0.0.0.0:${port}`);
-});
+async function start() {
+  if (process.env.NODE_ENV === 'production') {
+    const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
+    app.use(express.static(dist));
+    app.get('*', (req, res) => res.sendFile(path.join(dist, 'index.html')));
+  } else {
+    // dev: serve the React app through Vite middleware on the same port as the API
+    const vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' });
+    app.use(vite.middlewares);
+  }
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`CSI Studio running on http://0.0.0.0:${port}`);
+  });
+}
+
+start();
