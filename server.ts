@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
 import path from 'path';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 
@@ -317,13 +318,18 @@ app.post('/api/v1/mlce/rank', (req, res) => {
 });
 
 async function start() {
-  if (process.env.NODE_ENV === 'production') {
-    const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
+  const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
+  const hasDist = fs.existsSync(path.join(dist, 'index.html'));
+
+  if (process.env.NODE_ENV === 'production' && hasDist) {
     app.use(express.static(dist));
     app.get('*', (req, res) => res.sendFile(path.join(dist, 'index.html')));
   } else {
-    // dev: serve the React app through Vite middleware on the same port as the API
-    const vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' });
+    // dev (or fallback if dist not built): serve the React app through Vite middleware on the same port as the API
+    const vite = await createViteServer({
+      server: { middlewareMode: true, allowedHosts: true, hmr: false },
+      appType: 'spa',
+    });
     app.use(vite.middlewares);
   }
   app.listen(port, '0.0.0.0', () => {
