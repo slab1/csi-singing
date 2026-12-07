@@ -14,7 +14,7 @@ llm = ["anthropic"]                    # candidate generation and LLM scorers
 embed = ["sentence-transformers"]      # optional cross-lingual embedding similarity
 dev = ["pytest", "jsonschema", "httpx"]
 langdetect = ["langdetect"]        # optional alternative language-ID adapter
-server = ["fastapi", "uvicorn", "python-multipart"]  # optional web backend (src/csi/backend)
+server = ["fastapi", "uvicorn", "python-multipart", "pydantic"]  # optional web backend (src/csi/backend)
 
 [project.scripts]
 csi-gen = "csi.cli.gen_candidates:main"
@@ -26,6 +26,7 @@ csi-langid = "csi.langid:main"
 csi-phase0 = "csi.phase0:main"
 csi-sensitivity = "csi.sensitivity:main"
 csi-g1 = "csi.g1:main"
+csi-serve = "csi.backend.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

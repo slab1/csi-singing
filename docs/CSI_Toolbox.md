@@ -110,3 +110,8 @@ Nothing is published to PyPI, and no secrets are needed: the workflow uses the b
 - `csi-analyze` uses a two-way bootstrap, not a mixed-effects model; run one before publication.
 - The Claude API adapter has not been run against the live service; try one phrase and inspect `llm_cache/`.
 - No candidate synthesizer is documented to support Spanish singing (Phase 0 gate G1).
+
+
+## G1 inside the pipeline
+
+When a job synthesizes renders and an ASR backend is installed, each render evaluation also carries `cer` and `wer` (ASR of the dry render against the sung text; `csi.g1.render_intelligibility`). They are reported, not gated: the G1 CER threshold is relative to real recordings (see the Phase 0 protocol). With no ASR the metrics are simply absent and the Studio shows "not measured". Tested with a fake ASR only.

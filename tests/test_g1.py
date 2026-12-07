@@ -55,3 +55,10 @@ def test_cli_errors(tmp_path, capsys):
     items = tmp_path / "i.json"; items.write_text("[]")
     assert g1.main([str(items), "--asr", "x:y", "--out-dir", str(tmp_path), "--out", str(tmp_path / "o.csv")]) == 1
     assert g1.main([str(items), "--synth", "REF=a:b", "--asr", "x:y", "--out-dir", str(tmp_path), "--out", "o"]) == 1
+
+
+def test_render_intelligibility_injectable_and_none_when_no_asr(tmp_path):
+    w = tmp_path / "a.wav"; good("", NOTES, str(w))
+    ok = g1.render_intelligibility(w, "la luna", "es", transcribe=lambda p, language=None: ({"text": "la lana"}, [], "fake"))
+    assert ok["asr_method"] == "fake" and 0 < ok["cer"] < 0.5 and ok["heard"] == "la lana"
+    assert g1.render_intelligibility(w, "la luna", "es", transcribe=lambda p, language=None: (None, [], "none")) is None
