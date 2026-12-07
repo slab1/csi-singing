@@ -15,7 +15,7 @@ embed = ["sentence-transformers"]      # optional cross-lingual embedding simila
 dev = ["pytest", "jsonschema", "httpx"]
 langdetect = ["langdetect"]        # optional alternative language-ID adapter
 asr = ["faster-whisper"]           # optional ASR for csi-g1 (csi.g1:faster_whisper_asr) and the pipeline
-server = ["fastapi", "uvicorn", "python-multipart"]  # optional web backend (src/csi/backend)
+server = ["fastapi", "uvicorn", "python-multipart", "pydantic"]  # optional web backend (src/csi/backend)
 stats = ["statsmodels"]            # optional mixed-effects sensitivity analysis (csi-analyze --mixed)
 
 [project.scripts]
@@ -28,6 +28,7 @@ csi-langid = "csi.langid:main"
 csi-phase0 = "csi.phase0:main"
 csi-sensitivity = "csi.sensitivity:main"
 csi-g1 = "csi.g1:main"
+csi-serve = "csi.backend.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

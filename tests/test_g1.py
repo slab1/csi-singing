@@ -82,3 +82,9 @@ def test_faster_whisper_asr_missing_package_message(monkeypatch):
     monkeypatch.setitem(sys.modules, "faster_whisper", None)
     with pytest.raises(ImportError, match="pip install faster-whisper"):
         g1.faster_whisper_asr("x.wav")
+
+def test_render_intelligibility_injectable_and_none_when_no_asr(tmp_path):
+    w = tmp_path / "a.wav"; good("", NOTES, str(w))
+    ok = g1.render_intelligibility(w, "la luna", "es", transcribe=lambda p, language=None: ({"text": "la lana"}, [], "fake"))
+    assert ok["asr_method"] == "fake" and 0 < ok["cer"] < 0.5 and ok["heard"] == "la lana"
+    assert g1.render_intelligibility(w, "la luna", "es", transcribe=lambda p, language=None: (None, [], "none")) is None

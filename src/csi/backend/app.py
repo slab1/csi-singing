@@ -140,7 +140,25 @@ def serve_ui():
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "celery_enabled": USE_CELERY}
+    import importlib.util as iu
+    has = lambda m: iu.find_spec(m) is not None
+    asr = ("whisperx_cli" if os.environ.get("CSI_WHISPERX_CMD") else
+           "whisperx" if has("whisperx") else "faster_whisper" if has("faster_whisper") else "none")
+    synth = ("soulx-singer" if os.environ.get("CSI_SOULX_CMD") else
+             "yingmusic-singer" if os.environ.get("CSI_YINGMUSIC_CMD") else "dev-sine (not a real singer)")
+    return {"status": "ok", "celery_enabled": USE_CELERY, "version": app.version, "mode": "live",
+            "capabilities": {"separation": "demucs" if has("demucs") else "passthrough", "asr": asr,
+                             "synthesizer": synth, "llm": bool(os.environ.get("ANTHROPIC_API_KEY"))}}
+
+
+def main(argv=None):
+    """`csi-serve`: run the API (and the legacy static UI) with uvicorn."""
+    import argparse
+    import uvicorn
+    ap = argparse.ArgumentParser(description="Run the CSI production API")
+    ap.add_argument("--host", default="127.0.0.1"); ap.add_argument("--port", type=int, default=8000)
+    a = ap.parse_args(argv)
+    uvicorn.run(app, host=a.host, port=a.port)
 
 
 @app.post("/api/v1/jobs", response_model=JobStatus)

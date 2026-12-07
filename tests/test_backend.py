@@ -15,7 +15,9 @@ def test_health():
     client = TestClient(backend_app.app)
     res = client.get("/health")
     assert res.status_code == 200
-    assert res.json()["status"] == "ok"
+    body = res.json()
+    assert body["status"] == "ok" and body["mode"] == "live"
+    assert {"separation", "asr", "synthesizer", "llm"} <= set(body["capabilities"])
 
 
 def test_frontend_ui_served():
@@ -165,3 +167,44 @@ def test_job_survives_asr_failure(tmp_path, monkeypatch):
     assert client.get(f"/api/v1/jobs/{jid}").json()["status"] == "completed"
     doc = client.get(f"/api/v1/jobs/{jid}/result").json()
     assert len(doc["notes"]) == 3 and "+none+" in doc["provenance"][0]["component"]
+
+
+def _run_job(client, wav_path, job_id_hint="g1"):
+    with open(wav_path, "rb") as f:
+        r = client.post("/api/v1/jobs", files={"file": ("t.wav", f, "audio/wav")}, data={
+            "song_id": job_id_hint, "source_language": "en", "target_language": "es", "tempo_bpm": "120",
+            "candidates_json": json.dumps({"*": ["Te amo", "Corazón"]}), "synthesize": "true", "synthesizer": "dev",
+            "rights_status": "owned", "licensor": "Me"})
+    assert r.status_code == 200
+    jid = r.json()["job_id"]
+    for _ in range(100):
+        if client.get(f"/api/v1/jobs/{jid}").json()["status"] in ("completed", "failed"):
+            break
+        time.sleep(0.05)
+    assert client.get(f"/api/v1/jobs/{jid}").json()["status"] == "completed"
+    return client.get(f"/api/v1/jobs/{jid}/result").json()
+
+
+def test_render_evaluation_carries_cer_when_asr_present(tmp_path, monkeypatch):
+    pytest.importorskip("multipart")
+    monkeypatch.setattr(backend_app, "UPLOAD_DIR", tmp_path)
+    x, _, _ = synth([(0.2, 0.7, 60), (0.7, 1.2, 64), (1.2, 1.7, 67)])
+    wav = tmp_path / "t.wav"; write_wav(str(wav), x, 16000)
+    import csi.g1 as g1
+    monkeypatch.setattr(g1, "render_intelligibility",
+                        lambda p, text, lang=None, transcribe=None: {"cer": 0.2, "wer": 0.5, "asr_method": "fake", "heard": "te amo"})
+    doc = _run_job(TestClient(backend_app.app), wav)
+    evs = [e for e in doc["evaluations"] if e["target_id"].startswith("ren")]
+    assert evs and all(e["metrics"]["cer"] == 0.2 and e["metrics"]["wer"] == 0.5 for e in evs)
+
+
+def test_render_evaluation_has_no_cer_without_asr(tmp_path, monkeypatch):
+    pytest.importorskip("multipart")
+    monkeypatch.setattr(backend_app, "UPLOAD_DIR", tmp_path)
+    x, _, _ = synth([(0.2, 0.7, 60), (0.7, 1.2, 64), (1.2, 1.7, 67)])
+    wav = tmp_path / "t.wav"; write_wav(str(wav), x, 16000)
+    import csi.g1 as g1
+    monkeypatch.setattr(g1, "render_intelligibility", lambda *a, **k: None)
+    doc = _run_job(TestClient(backend_app.app), wav, "g2")
+    evs = [e for e in doc["evaluations"] if e["target_id"].startswith("ren")]
+    assert evs and all("cer" not in e["metrics"] for e in evs)
