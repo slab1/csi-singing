@@ -54,8 +54,23 @@ class PhraseRankRequest(BaseModel):
     items: list[dict]
     lexicon_path: Optional[str] = None
     langid_path: Optional[str] = None
+    weights_path: Optional[str] = None
     epsilon: float = 0.15
     emit_stir: bool = False
+
+
+def _resolve_asset_path(raw_path: Optional[str], label: str) -> Optional[Path]:
+    if not raw_path:
+        return None
+    p = Path(raw_path).resolve()
+    assets_dir = os.environ.get("CSI_ASSETS_DIR")
+    if assets_dir:
+        root = Path(assets_dir).resolve()
+        if not p.is_relative_to(root):
+            raise HTTPException(status_code=400, detail=f"{label} must reside inside CSI_ASSETS_DIR")
+    if not p.is_file():
+        raise HTTPException(status_code=422, detail=f"{label} not found: {raw_path}")
+    return p
 
 
 def _status_path(job_id: str) -> Path:
@@ -253,13 +268,16 @@ async def submit_job(
     else:
         raise HTTPException(status_code=422, detail="Provide an audio file or a clip_id")
 
+    lex_resolved = _resolve_asset_path(lexicon_path, "lexicon_path")
+    lid_resolved = _resolve_asset_path(langid_path, "langid_path")
+
     payload = {
         "song_id": song_id,
         "source_language": source_language,
         "target_language": target_language,
         "tempo_bpm": tempo_bpm,
-        "lexicon_path": lexicon_path,
-        "langid_path": langid_path,
+        "lexicon_path": str(lex_resolved) if lex_resolved else None,
+        "langid_path": str(lid_resolved) if lid_resolved else None,
         "candidates_by_phrase": candidates_by_phrase,
         "source_lyrics": source_lyrics,
         "allow_passthrough": allow_passthrough,
@@ -350,43 +368,66 @@ async def get_job_audio(job_id: str, artifact_id: str):
 def rank_manifest_items(req: PhraseRankRequest):
     """Synchronous MLCE v1 ranking endpoint for pre-segmented manifest items."""
     from csi.cli.run_manifest import build_notes, validate
-    from csi.mlce import PhraseSpec, rank, default_langid
+    from csi.mlce import DIMS, PhraseSpec, Standardizer, rank, default_langid
     from csi.stir import build_stir_document
+    from csi.syllables import EnglishLexicon, _REQUEST_LEXICON
 
+    lex_token = None
     if req.lexicon_path:
-        from csi.syllables import EnglishLexicon, set_default_lexicon
-        set_default_lexicon(EnglishLexicon.from_cmudict_file(req.lexicon_path))
+        lex_p = _resolve_asset_path(req.lexicon_path, "lexicon_path")
+        lex_token = _REQUEST_LEXICON.set(EnglishLexicon.from_cmudict_file(str(lex_p)))
 
-    langid_fn = default_langid
-    if req.langid_path:
-        from csi.langid import CharNgramLangID
-        langid_fn = CharNgramLangID.load(req.langid_path)
+    try:
+        langid_fn = default_langid
+        if req.langid_path:
+            from csi.langid import CharNgramLangID
+            lid_p = _resolve_asset_path(req.langid_path, "langid_path")
+            langid_fn = CharNgramLangID.load(str(lid_p))
 
-    results = []
-    for it in req.items:
-        errs = validate(it)
-        if errs:
-            raise HTTPException(status_code=422, detail=f"{it.get('id', '?')}: {'; '.join(errs)}")
-        spec = PhraseSpec(
-            build_notes(it),
-            it["lang"],
-            budget=it.get("budget"),
-            required_concepts=it.get("required_concepts", []),
-            source_negated=it.get("source_negated", False),
-        )
-        res = rank(it["candidates"], spec, langid=langid_fn, epsilon=req.epsilon, source_conf=it.get("source_conf", 1.0))
-        results.append({
-            "id": it["id"],
-            "escalate": res["escalate"],
-            "escalation_reasons": res["escalation_reasons"],
-            "unfitted_standardizer": res["unfitted_standardizer"],
-            "relaxed": res["relaxed"],
-            "strict_empty": res["strict_empty"],
-            "selected": res["selected"]["text"] if res["selected"] else None,
-            "records": res["records"],
-        })
+        weights = std = None
+        if req.weights_path:
+            w_p = _resolve_asset_path(req.weights_path, "weights_path")
+            wj = json.loads(w_p.read_text(encoding="utf-8"))
+            weights = {d: wj["weights_to_use"].get(d, 0.0) for d in DIMS}
+            std = Standardizer()
+            std.mu, std.sd = wj["standardizer"]["mu"], wj["standardizer"]["sd"]
 
-    out = {"results": results}
-    if req.emit_stir:
-        out["stir"] = build_stir_document(req.items, results, song_id=req.song_id, source_language=req.source_language)
-    return out
+        results = []
+        for it in req.items:
+            errs = validate(it)
+            if errs:
+                raise HTTPException(status_code=422, detail=f"{it.get('id', '?')}: {'; '.join(errs)}")
+            spec = PhraseSpec(
+                build_notes(it),
+                it["lang"],
+                budget=it.get("budget"),
+                required_concepts=it.get("required_concepts", []),
+                source_negated=it.get("source_negated", False),
+            )
+            res = rank(
+                it["candidates"],
+                spec,
+                weights=weights,
+                standardizer=std,
+                langid=langid_fn,
+                epsilon=req.epsilon,
+                source_conf=it.get("source_conf", 1.0),
+            )
+            results.append({
+                "id": it["id"],
+                "escalate": res["escalate"],
+                "escalation_reasons": res["escalation_reasons"],
+                "unfitted_standardizer": res["unfitted_standardizer"],
+                "relaxed": res["relaxed"],
+                "strict_empty": res["strict_empty"],
+                "selected": res["selected"]["text"] if res["selected"] else None,
+                "records": res["records"],
+            })
+
+        out = {"results": results}
+        if req.emit_stir:
+            out["stir"] = build_stir_document(req.items, results, song_id=req.song_id, source_language=req.source_language)
+        return out
+    finally:
+        if lex_token is not None:
+            _REQUEST_LEXICON.reset(lex_token)

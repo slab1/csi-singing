@@ -3,6 +3,7 @@ pronunciation lexicon when one is loaded (ARPAbet syllabification by maximal ons
 lexical stress); words missing from the lexicon fall back to a rough letter-based guess and
 are flagged `guessed=True`. With NO lexicon, all English is guessed and carries no stress."""
 from __future__ import annotations
+import contextvars
 import re
 from dataclasses import dataclass
 
@@ -217,6 +218,7 @@ class EnglishLexicon:
 
 
 _DEFAULT_LEXICON = None
+_REQUEST_LEXICON: contextvars.ContextVar = contextvars.ContextVar("csi_request_lexicon", default=None)
 
 
 def set_default_lexicon(lexicon):
@@ -226,7 +228,8 @@ def set_default_lexicon(lexicon):
 
 
 def get_default_lexicon():
-    return _DEFAULT_LEXICON
+    ctx_lex = _REQUEST_LEXICON.get()
+    return ctx_lex if ctx_lex is not None else _DEFAULT_LEXICON
 
 
 def _starts_with_vowel_sound(word, first_syl):
@@ -247,7 +250,7 @@ def analyze(text, lang, lexicon=None, synalepha=True):
     (and cross-word synalepha across whitespace when synalepha=True).
     English: lexicon lookup (with stress) when available, else letter-based guess (guessed=True,
     no stress)."""
-    lexicon = lexicon if lexicon is not None else _DEFAULT_LEXICON
+    lexicon = lexicon if lexicon is not None else get_default_lexicon()
     matches = list(re.finditer(r"[a-záéíóúüñ']+", text.lower()))
     out = []
     spans = []
@@ -298,7 +301,7 @@ def count_syllables(text, lang, lexicon=None, synalepha=True):
 
 def lexicon_misses(text, lexicon=None):
     """English words in `text` that are not in the lexicon (their syllables are guesses)."""
-    lexicon = lexicon if lexicon is not None else _DEFAULT_LEXICON
+    lexicon = lexicon if lexicon is not None else get_default_lexicon()
     words = re.findall(r"[a-z']+", text.lower())
     if lexicon is None:
         return words
