@@ -25,3 +25,12 @@ header says "Demo data"; with the backend up it says "Live pipeline" and lists w
 (ASR, synthesizer, separation). Without an ASR (`whisperx` or `faster-whisper`) transcripts are empty and render
 intelligibility (CER/WER) shows "not measured"; without `ANTHROPIC_API_KEY` or supplied candidates there is nothing
 to rank. The default synthesizer is a sine-wave development stand-in, not a singing model.
+
+## Clip library (test recordings)
+
+The Studio's **Clip Library** tab adds test clips by URL or upload, with the sung language, lyrics (one phrase per
+line) and rights recorded, then runs the pipeline on a chosen clip (its rights and lyrics apply). Clips are stored
+in `./clips` (override with `CSI_CLIPS_DIR`; the folder is git-ignored). URL downloads happen on the server, which
+refuses non-http(s) and private/local addresses, caps size at 40 MB and audio at 120 s. With `ffmpeg` installed any
+common format is converted to mono 16 kHz WAV; without it only WAV is accepted. Only add recordings you own, that are
+licensed, or that are in the public domain.

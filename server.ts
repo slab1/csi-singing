@@ -358,6 +358,10 @@ app.post('/api/v1/mlce/rank', (req, res) => {
   res.json(response);
 });
 
+// Demo mode has no clip library: answer clearly instead of falling through to the SPA.
+app.get('/api/v1/clips', (_req, res) => res.json([]));
+app.all('/api/v1/clips*', (_req, res) => res.status(501).json({ detail: 'The clip library needs the Python backend. Start it with: csi-serve' }));
+
 async function start() {
   await probeBackend();
   console.log(backendUp ? `Proxying /api to Python pipeline at ${BACKEND}` : `Python pipeline not found at ${BACKEND}: serving DEMO data (run csi-serve)`);

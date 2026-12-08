@@ -8,3 +8,4 @@ out/
 *.local.json
 node_modules/
 dist/
+clips/
